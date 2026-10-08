@@ -1,0 +1,74 @@
+# Library folders mirrored onto the test server.
+#
+# `scripts/fetch_fixtures.py` copies each folder below (recursively, with its
+# container / NSFW / frame markers) from the server grimoire-cli is configured
+# for into the gitignored `.fixture-cache/`. `scripts/seed_library.py` then
+# uploads the cache to GRIMOIRE_BASE_URL. The files themselves are commercial
+# content and never belong in git — only this list does.
+#
+# The goal is a *realistic* library, not a minimal one: big rulebooks, deep
+# folder trees, every container kind, every media type, and enough items in
+# one place to exercise paging. Each entry says what it is there to cover.
+
+folders = [
+    # --- books -------------------------------------------------------------
+    # Parent-system container -> edition -> category -> adventure folder, the
+    # deepest layout the scanner handles (category_depth 3). Adventure folders
+    # mix PDFs with PNG/JPG handouts indexed as single-page books.
+    "books/Dungeons & Dragons/5e/Core",
+    "books/Dungeons & Dragons/5e/Character Sheets",
+    "books/Dungeons & Dragons/5e/Adventures/Scarlet Citadel",
+    "books/Dungeons & Dragons/5e/Adventures/Missing Mage Mountain (Level 4)",
+    # Holds a .zip indexed as a book (archive handling, no page count).
+    "books/Dungeons & Dragons/5e/Adventures/Slaying the Marsh King (Level 6)",
+    # A parent-system container with two child systems.
+    "books/Cosmere RPG",
+    # 49 books, mostly one category: paging and sorting within a system.
+    "books/Alternity",
+    # Every standard category in one small system.
+    "books/CBR+PNK",
+    "books/Stars Without Number",
+    # Large core rulebooks (hundreds of pages, cold page renders).
+    "books/Daggerheart",
+    "books/Dungeon Crawler Carl",
+    # Includes an image-only handout that only becomes searchable via OCR.
+    "books/Eclipse Phase",
+    # The two singleton containers: categories come from subfolder names.
+    "books/!System Agnostic",
+    "books/!One Page RPGs",
+
+    # --- maps --------------------------------------------------------------
+    # JPG maps each paired with a .uvtt variant.
+    "maps/Wonderful Wizard Waterfall Interior (5x5)",
+    "maps/Abandoned Highway (17x22)",
+    # Animated .webm battlemap alongside its stills.
+    "maps/Asteroid Extraction Site (45x62)",
+    # A big pack of large stills.
+    "maps/Mangrove Forest (34x51)",
+    # Nested folders of PNG exports (the full pack is 3.3GB; two rooms suffice).
+    "maps/Fall of Blackbottom/Checkpoint",
+    "maps/Fall of Blackbottom/Hawk Transport",
+    # .webp maps.
+    "maps/In Volos wake",
+
+    # --- tokens ------------------------------------------------------------
+    # Folders carrying the token-editor frame marker.
+    "tokens/Fantasy Frames",
+    "tokens/Sci-fi Frames",
+    # Mixed jpg/jpeg/png/webp character art.
+    "tokens/Character Art",
+    "tokens/CzePeku Fantasy/Fiends Tokens",
+    # Shadow / No Shadow twins with identical file names.
+    "tokens/Steinhardt Tokens",
+    "tokens/Cosmere RPG",
+
+    # --- audio -------------------------------------------------------------
+    "audio/13th Age Soundtrack",          # .opus
+    "audio/CBR+PNK",                      # .wav
+    "audio/Legend in the Mist Soundtrack", # mp3 / ogg / wav / looping, nested
+    "audio/Fantasy/05 Battle Music",      # a long album of mp3s
+
+    # --- models ------------------------------------------------------------
+    # Hundreds of small STLs plus a few very large dice towers.
+    "models/accessories",
+]

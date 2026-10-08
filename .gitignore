@@ -1,0 +1,10 @@
+# Failure screenshots, DOM dumps, and console logs from test runs.
+artifacts/
+.pytest_cache/
+__pycache__/
+*.pyc
+# Library fixtures mirrored from a source server (commercial content - never commit).
+.fixture-cache/
+# Local credentials / target server.
+.env
+.DS_Store
