@@ -1,7 +1,6 @@
 """Library browsing: the system grid, a system's books, and the reader."""
 from __future__ import annotations
 
-from typing import Optional
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
@@ -182,39 +181,3 @@ class LibraryPage(BasePage):
 
 def _id_from_href(href: str | None) -> str:
     return (href or "").rstrip("/").rsplit("/", 1)[-1]
-
-
-class BookReaderPage(BasePage):
-    """The PDF/EPUB reader. Page images render server-side, so waits here use
-    the slow timeout — a cold page cache means a real render round trip."""
-
-    CANVAS = (By.CSS_SELECTOR, "canvas, img[src*='/page/']")
-    #: An image indexed as a one-page book (a handout or map inside an
-    #: adventure folder) is shown as the file itself, not a server render.
-    IMAGE_BOOK = (By.CSS_SELECTOR, "img[src*='/api/books/'][src$='/file']")
-
-    def open_book(self, book_id: str) -> None:
-        self.driver.get(self.settings.url(f"/library/book/{book_id}"))
-
-    def wait_for_page_render(self, timeout: Optional[int] = None) -> WebElement:
-        return waits.visible(
-            self.driver, self.CANVAS, timeout or self.settings.slow_timeout
-        )
-
-    def wait_for_image_book(self, timeout: Optional[int] = None) -> WebElement:
-        """Wait for the image book to be shown *and* actually decoded.
-
-        Visible is not enough: a broken <img> still lays out. `naturalWidth`
-        stays 0 unless the authenticated `/file` request returned an image.
-        """
-        budget = timeout or self.settings.slow_timeout
-        image = waits.visible(self.driver, self.IMAGE_BOOK, budget)
-        waits.wait_for(
-            self.driver,
-            lambda d: d.execute_script(
-                "return arguments[0].complete && arguments[0].naturalWidth > 0", image
-            ),
-            timeout=budget,
-            message="image book never finished loading",
-        )
-        return image
