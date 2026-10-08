@@ -3,6 +3,7 @@ from .base import BasePage
 from .library import BookReaderPage, LibraryPage
 from .login import LoginPage, SetupPage
 from .settings import SettingsPage, UsersTab
+from .system_detail import SystemDetailPage
 
 __all__ = [
     "BasePage",
@@ -11,5 +12,6 @@ __all__ = [
     "LoginPage",
     "SettingsPage",
     "SetupPage",
+    "SystemDetailPage",
     "UsersTab",
 ]
