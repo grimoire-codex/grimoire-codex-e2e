@@ -28,7 +28,13 @@ class FilterModal:
 
     def __init__(self, driver: WebDriver) -> None:
         self.driver = driver
-        self.root = waits.visible(driver, self.ROOT)
+        waits.visible(driver, self.ROOT)
+
+    @property
+    def root(self) -> WebElement:
+        # Re-found on every use: some pages re-mount the dialog when a filter
+        # changes, which would leave a cached element stale.
+        return waits.visible(self.driver, self.ROOT)
 
     def _find(self, locator: waits.Locator) -> WebElement:
         return self.root.find_element(*locator)
@@ -77,8 +83,18 @@ class FilterModal:
     def clear(self) -> None:
         self._find(L.button("sortFilter.clear")).click()
 
+    def is_open(self) -> bool:
+        return any(e.is_displayed() for e in self.driver.find_elements(*self.ROOT))
+
     def close(self) -> None:
-        self._find(L.aria("common.close")).click()
+        """Close the dialog — a no-op if the page already closed it.
+
+        The media galleries currently re-mount on every filter change, which
+        takes the dialog down with them (see test_galleries.py); the filter
+        still applied, so tests carry on from there.
+        """
+        if self.is_open():
+            self._find(L.aria("common.close")).click()
         waits.gone(self.driver, self.ROOT)
 
 

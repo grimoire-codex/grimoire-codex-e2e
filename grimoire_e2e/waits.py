@@ -41,6 +41,22 @@ def wait_for(
     ).until(condition, message)
 
 
+def retrying(action: Callable[[], T], attempts: int = 5) -> T:
+    """Run an action that finds and then uses elements, again if they went stale.
+
+    For pages that re-mount whole subtrees while refetching: an element found a
+    moment ago can be replaced before the click or keystroke lands. Waits
+    already tolerate that; this covers the act that follows them.
+    """
+    for attempt in range(attempts):
+        try:
+            return action()
+        except StaleElementReferenceException:
+            if attempt == attempts - 1:
+                raise
+    raise AssertionError("unreachable")
+
+
 def visible(driver: WebDriver, locator: Locator, timeout: Optional[int] = None) -> WebElement:
     """The element, once it exists and is displayed."""
     return wait_for(
@@ -122,6 +138,7 @@ __all__ = [
     "gone",
     "is_present",
     "present",
+    "retrying",
     "safe_text",
     "text_in",
     "url_contains",
