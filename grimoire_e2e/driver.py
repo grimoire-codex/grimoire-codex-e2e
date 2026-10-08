@@ -10,6 +10,7 @@ from selenium import webdriver
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from .config import Settings
+from .i18n import LANGUAGE
 
 
 def _chrome_options(settings: Settings) -> webdriver.ChromeOptions:
@@ -24,11 +25,15 @@ def _chrome_options(settings: Settings) -> webdriver.ChromeOptions:
     # Keep runs deterministic: no first-run bubbles, no password manager prompts
     # stealing focus from a form the test is typing into.
     opts.add_argument("--disable-search-engine-choice-screen")
+    # The app picks its language from navigator.languages when nothing is
+    # stored; selectors resolve i18n keys against en-US (see i18n.py).
+    opts.add_argument(f"--lang={LANGUAGE}")
     opts.add_experimental_option(
         "prefs",
         {
             "credentials_enable_service": False,
             "profile.password_manager_enabled": False,
+            "intl.accept_languages": LANGUAGE,
         },
     )
     # Surfaced by BrowserLogs so a failing test can show console errors.
@@ -38,6 +43,7 @@ def _chrome_options(settings: Settings) -> webdriver.ChromeOptions:
 
 def _firefox_options(settings: Settings) -> webdriver.FirefoxOptions:
     opts = webdriver.FirefoxOptions()
+    opts.set_preference("intl.accept_languages", LANGUAGE)
     if settings.headless:
         opts.add_argument("-headless")
     opts.add_argument("--width")

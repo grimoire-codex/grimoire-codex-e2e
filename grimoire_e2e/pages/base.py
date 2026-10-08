@@ -7,7 +7,9 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 
+from .. import locators as L
 from .. import waits
+from ..i18n import t
 from ..config import Settings, settings as default_settings
 
 
@@ -71,11 +73,30 @@ class BasePage:
     def wait_for_app_shell(self, timeout: Optional[int] = None) -> WebElement:
         return waits.visible(self.driver, self.NAV, timeout)
 
+    @staticmethod
+    def nav_locator(route: str) -> waits.Locator:
+        return (By.CSS_SELECTOR, f'nav[aria-label="Main navigation"] a[href="{route}"]')
+
     def nav_link(self, route: str) -> WebElement:
         """A sidebar link by its route, so the suite stays language-agnostic."""
-        return waits.clickable(
-            self.driver, (By.CSS_SELECTOR, f'nav[aria-label="Main navigation"] a[href="{route}"]')
-        )
+        return waits.clickable(self.driver, self.nav_locator(route))
+
+    # -- dialogs ----------------------------------------------------------
+
+    DIALOG = (By.CSS_SELECTOR, '[role="dialog"]')
+    CLOSE = L.aria("common.close", tag="button")
+
+    def wait_for_dialog_titled(self, key: str, **values) -> WebElement:
+        """The open dialog whose text includes the string for `key`."""
+        expected = t(key, **values)
+
+        def find(driver):
+            for dialog in driver.find_elements(*self.DIALOG):
+                if dialog.is_displayed() and expected in waits.safe_text(dialog):
+                    return dialog
+            return None
+
+        return waits.wait_for(self.driver, find, message=f"no dialog showing {expected!r}")
 
     def goto_via_nav(self, route: str) -> None:
         self.nav_link(route).click()

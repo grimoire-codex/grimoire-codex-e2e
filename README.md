@@ -62,7 +62,8 @@ always wins over the file.
 | `GRIMOIRE_ALLOW_DESTRUCTIVE` | `1` | `0` skips tests that create/delete data, and stops seeding |
 | `GRIMOIRE_FIXTURE_CACHE` | `.fixture-cache` | Where `fetch_fixtures.py` mirrors the source library |
 | `GRIMOIRE_CLI` | `grimoire-cli` on `PATH` | The `grimoire-cli` binary the fetcher drives |
-| `GRIMOIRE_REPO` | `../grimoire` | App checkout `run_local.sh` serves |
+| `GRIMOIRE_REPO` | `../grimoire` | App checkout `run_local.sh` serves, and whose `en-US.json` selectors resolve against |
+| `GRIMOIRE_LOCALE_FILE` | – | Explicit path to the app's `en-US.json`, overriding `GRIMOIRE_REPO` |
 | `GRIMOIRE_SEED` | `1` | `0` makes `run_local.sh` skip seeding |
 | `GRIMOIRE_SEED_SOURCE` | `sample` | What `run_local.sh` seeds: `sample` or `cache` |
 
@@ -84,7 +85,10 @@ grimoire-codex-e2e/
 │   ├── api.py             HTTP client — fixture setup/teardown only
 │   ├── session.py         authenticating a browser without the login form
 │   ├── waits.py           explicit-wait helpers
+│   ├── i18n.py            UI strings by i18n key (en-US.json from the app)
+│   ├── locators.py        selectors built from i18n keys, quoting handled
 │   └── pages/             page objects, one per screen
+│       └── components.py  controls shared across pages (sort/filter bar, …)
 ├── scripts/
 │   ├── run_local.sh       throwaway server + seed + run
 │   ├── fetch_fixtures.py  mirror the manifest's folders into .fixture-cache/
@@ -106,11 +110,31 @@ users and fixtures a test needs, then assert on what the UI shows.
 is deliberately no implicit wait configured — it slows every explicit wait and
 makes "this element is absent" assertions take the full timeout.
 
-**Prefer stable selectors,** in this order: `data-testid` (about 20 components
-already have one), then `id` (the auth forms have `login-username`,
-`setup-password`, and friends), then a route-based selector such as
-`a[href^="/library/book/"]`. Avoid matching on visible text — the UI is
-translated into EN/DE/FR, so text selectors break under a different locale.
+**Prefer stable selectors,** in this order: `data-testid` (a handful of
+components have one, e.g. `sort-filter-bar`), then `id` (the auth forms have
+`login-username`, `setup-password`, and friends), then a route-based selector
+such as `a[href^="/library/book/"]`, then **an i18n key** via
+`grimoire_e2e.locators` — `L.aria("sortFilter.filters")`,
+`L.button("common.save")`. Most controls have no test id, only a translated
+`aria-label`, `title` or button text, so that last tier carries most of the
+suite.
+
+Never write English UI copy into a selector. The suite pins the app to `en-US`
+(the driver's `--lang` and the app's `grimoire:language` key) and resolves keys
+against the app's own `frontend/src/locales/en-US.json`, read from the Grimoire
+checkout beside this repo (`GRIMOIRE_REPO`, or `GRIMOIRE_LOCALE_FILE`). A
+reworded label still matches; a renamed key fails naming the key. Matching on
+*data* — a system's name, a book's title — is fine; it isn't translated.
+
+**Shared controls live in `pages/components.py`:** the sort/filter bar, the
+filter modal, saved filters, the view-mode toggle and the bulk-selection bar
+appear on most list pages. Compose them into a page object rather than
+re-deriving their locators.
+
+**Tests that change server state clean up after themselves** — favorites,
+saved filters, tags, metadata edits. A fixture creates the state with a unique
+`e2e…` name, yields, and removes it in `finally`, so the standing test server
+stays as seeded. Take the `destructive` fixture in anything that writes.
 
 **Content-dependent tests skip rather than fail** when the target library is
 empty, so the suite stays meaningful against both a seeded box and a bare one.

@@ -149,8 +149,50 @@ class ApiClient:
 
     # -- library ----------------------------------------------------------
 
-    def list_systems(self) -> list[dict]:
-        return self.get("/systems")
+    def list_systems(self, include_children: bool = False) -> list[dict]:
+        """Top-level systems; with `include_children`, containers' children too."""
+        params = {"include_children": "true"} if include_children else None
+        return self.get("/systems", params=params)
+
+    def get_system(self, system_id: str) -> dict:
+        return self.get(f"/systems/{system_id}")
+
+    def update_system(self, system_id: str, **fields: Any) -> dict:
+        return self.patch(f"/systems/{system_id}", json=fields)
+
+    # -- favorites --------------------------------------------------------
+
+    def add_favorite(self, item_type: str, item_id: str) -> Any:
+        return self.post("/favorites", json={"item_type": item_type, "item_id": item_id})
+
+    def remove_favorite(self, item_type: str, item_id: str) -> None:
+        try:
+            self.delete(f"/favorites/{item_type}/{item_id}")
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+
+    # -- tags -------------------------------------------------------------
+
+    def list_tags(self) -> list[dict]:
+        return self.get("/tags")["tags"]
+
+    def delete_tag(self, internal: str) -> None:
+        """Remove a tag from the vocabulary (and from everything carrying it)."""
+        try:
+            self.delete(f"/tags/{internal}")
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+
+    # -- saved filters ----------------------------------------------------
+
+    def list_saved_filters(self, scope: str) -> list[dict]:
+        """A scope's presets — the endpoint wraps them as `{filters: [...]}`."""
+        return self.get("/saved-filters", params={"scope": scope})["filters"]
+
+    def delete_saved_filter(self, filter_id: str) -> None:
+        self.delete(f"/saved-filters/{filter_id}")
 
     def list_books(self, **params: Any) -> list[dict]:
         """The books themselves — `/books` wraps them as `{total, books}`."""

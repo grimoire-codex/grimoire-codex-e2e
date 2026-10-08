@@ -15,9 +15,13 @@ from __future__ import annotations
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from .config import Settings
+from .i18n import LANGUAGE
 
 #: Where AuthContext persists the JWT (frontend/src/context/AuthContext.jsx).
 TOKEN_KEY = "grimoire_token"
+#: Where the app persists the UI language (frontend/src/i18n.js). Pinned so
+#: selectors keyed on en-US strings match whatever the browser's locale is.
+LANGUAGE_KEY = "grimoire:language"
 
 
 def authenticate(driver: WebDriver, settings: Settings, token: str, landing: str = "/") -> None:
@@ -39,7 +43,10 @@ def authenticate(driver: WebDriver, settings: Settings, token: str, landing: str
     document-start script, so it is in place before page scripts on the real
     navigation that follows.
     """
-    script = "try { window.localStorage.setItem(%r, %r); } catch (e) {}" % (TOKEN_KEY, token)
+    script = (
+        "try { window.localStorage.setItem(%r, %r); window.localStorage.setItem(%r, %r); }"
+        " catch (e) {}" % (TOKEN_KEY, token, LANGUAGE_KEY, LANGUAGE)
+    )
 
     # A static asset: same origin, not an HTML document, so nothing can clear
     # the key between this navigation and the write below.
