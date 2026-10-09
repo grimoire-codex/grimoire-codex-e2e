@@ -68,7 +68,9 @@ class Settings:
     window_height: int = field(default_factory=lambda: _int("GRIMOIRE_WINDOW_HEIGHT", 900))
 
     #: Optional Selenium Grid / remote WebDriver endpoint. Empty means local.
-    remote_url: str = field(default_factory=lambda: os.environ.get("GRIMOIRE_REMOTE_URL", "").strip())
+    remote_url: str = field(
+        default_factory=lambda: os.environ.get("GRIMOIRE_REMOTE_URL", "").strip()
+    )
 
     #: Seconds an explicit wait polls before failing.
     timeout: int = field(default_factory=lambda: _int("GRIMOIRE_TIMEOUT", 15))

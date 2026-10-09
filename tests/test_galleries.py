@@ -170,6 +170,7 @@ def test_folder_download_opens_the_archive_dialog(
 def flat(gallery: GalleryPage) -> GalleryPage:
     gallery.set_grouped(False)
     waits.wait_for(gallery.driver, lambda d: gallery.cards(), message="flat grid rendered nothing")
+    gallery.wait_settled()
     return gallery
 
 
@@ -207,8 +208,10 @@ def test_a_search_with_no_match_says_so(flat: GalleryPage) -> None:
 def test_sorting_by_name_reverses(flat: GalleryPage) -> None:
     flat.bar.sort_by("name")
     flat.bar.set_order("asc")
+    flat.wait_settled()
     first_asc = flat.card_names()[0]
     flat.bar.set_order("desc")
+    flat.wait_settled()
     waits.wait_for(
         flat.driver,
         lambda d: flat.card_names() and flat.card_names()[0] != first_asc,
