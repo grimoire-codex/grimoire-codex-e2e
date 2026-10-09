@@ -133,12 +133,16 @@ def test_an_archive_offers_a_download_instead_of_a_reader(
 
 
 def test_page_images_are_real_images(reader: BookReaderPage) -> None:
-    """The page render loads (the authenticated image request succeeds)."""
-    img = reader.driver.find_element(*BookReaderPage.PAGE_IMAGES)
+    """The page render loads (the authenticated image request succeeds).
+
+    The image is re-queried on every poll: the reader swaps its <img> as it
+    renders and preloads, and a held reference would just go stale.
+    """
     waits.wait_for(
         reader.driver,
         lambda d: d.execute_script(
-            "return arguments[0].complete && arguments[0].naturalWidth > 0", img
+            "return [...document.querySelectorAll(\"img[src*='/page/']\")]"
+            ".some(i => i.complete && i.naturalWidth > 0);"
         ),
         timeout=reader.settings.slow_timeout,
         message="page image never decoded",
