@@ -225,7 +225,7 @@ def test_view_modes_keep_rendering_cards(flat: GalleryPage) -> None:
     assert flat.bar.view_mode() == start
 
 
-def _apply_favorites_filter(page: GalleryPage, attempts: int = 3) -> None:
+def _apply_favorites_filter(page: GalleryPage, attempts: int = 5) -> None:
     """Tick "Favorites only" and confirm it took.
 
     A gallery refetch that lands while the dialog is open re-mounts the page
@@ -238,6 +238,7 @@ def _apply_favorites_filter(page: GalleryPage, attempts: int = 3) -> None:
         modal.close()
 
     for _ in range(attempts):
+        page.wait_settled()
         waits.retrying(tick)
         try:
             waits.wait_for(page.driver, lambda d: page.bar.active_filter_count() == 1, timeout=5)

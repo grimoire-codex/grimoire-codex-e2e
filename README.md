@@ -232,10 +232,43 @@ rate-limit and token-wipe issues above were both diagnosed straight from it.
 
 ## Scope
 
-The tests cover smoke, auth, library browsing (including PDF and image books in
-the reader), and admin/role boundaries, and establish the patterns for the rest.
-Substantial areas not yet covered include campaigns, maps, tokens, audio,
-models, search, tags, favorites, bookmarks, file management, duplicates, OPDS,
-add-ons, and OIDC login. The test server's library already holds data for the
-media types and for search (including OCR'd PDFs), so those are ready for tests
-to be written against.
+One test module per page (or per family of pages that share a component):
+
+| Module | Covers |
+| --- | --- |
+| `test_smoke.py`, `test_auth.py`, `test_admin.py` | app boot, login/logout, role boundaries |
+| `test_library.py` | the library home: special collections, grid, grouping, sort/filter, saved filters, view modes, bulk actions, recently opened |
+| `test_system_detail.py` | a system's page: shelves, paging, search within, editing, download/rescan dialogs, book actions, bulk |
+| `test_reader.py` | the reader: navigation, zoom, page/spread/PDF modes, contents, search, bookmarks, details, shortcuts |
+| `test_galleries.py` | maps / tokens / audio / models galleries (each test runs per gallery) |
+| `test_media_detail.py` | a map / token / audio / model item's page (per kind), plus each kind's own pane |
+| `test_search.py`, `test_favorites.py`, `test_tags.py` | global search, favorites, tags |
+| `test_campaigns.py`, `test_campaign_notes.py` | campaigns, invitations, resources, and the campaign wiki (incl. GM secrets) |
+| `test_characters.py` | characters and character sheets |
+| `test_settings_*.py` | the settings tabs (account as a player; users, application, metadata, logs as admin) |
+| `test_file_manager.py`, `test_duplicates.py` | the file manager and duplicate detection |
+| `test_vtt_editor.py`, `test_token_editor.py` | the map (Universal VTT) and token editors |
+
+Not covered: OIDC login, first-run setup against the standing server (it is
+already initialised — `run_local.sh` covers it), guest-code login, add-on and
+content-pack installation, backups, campaign scheduling and availability,
+wiki templates/import/export, and character-sheet field editing in depth.
+
+### App bugs the suite records
+
+Each is a strict `xfail`, so it reports the day it's fixed:
+
+- **Gallery filters close their dialog.** Changing a filter in a media
+  gallery refetches through the full-page spinner, unmounting the Filters
+  dialog (only one filter per opening; the save-preset field is lost).
+  Clearing a search does the same. (`test_galleries.py`)
+- **Item tag editor closes after one tag.** Each media detail page's tag save
+  handler closes the editor. (`test_media_detail.py`)
+- **Search undercounts model hits.** The results count omits models, so a
+  models-only query says "No results" above the models. (`test_search.py`)
+
+Smaller findings, not encoded as tests: the book actions menu doesn't close
+on Escape; model folder toggles are all labelled "Collapse folder"; the wiki
+tree's search box has no accessible name; settings' user rows and segmented
+controls expose no expanded/pressed state; and `MemberRow` ("Remove …") and
+`LogRow` ("Time: …") hardcode English labels.

@@ -66,6 +66,26 @@ class GalleryPage(BasePage):
             message=f"{self.path} never finished loading",
         )
 
+    def wait_settled(self, polls: int = 4) -> None:
+        """Wait until the gallery stops reloading.
+
+        A flat list pages its items in behind the first screenful, and each
+        page currently re-mounts the gallery (see test_galleries.py). Anything
+        clicked mid-load can be swallowed, so this waits for the spinner to be
+        gone and the rendered cards to hold still across consecutive polls.
+        """
+        history: list[tuple] = []
+
+        def still(driver) -> bool:
+            snapshot = (bool(driver.find_elements(*SPINNER)), tuple(self.card_ids()))
+            history.append(snapshot)
+            recent = history[-polls:]
+            return len(recent) == polls and not snapshot[0] and len(set(recent)) == 1
+
+        waits.wait_for(
+            self.driver, still, timeout=self.settings.slow_timeout, message="gallery never settled"
+        )
+
     def subtitle(self) -> str:
         """The count line under the title; "" while the gallery is (re)loading —
         filter and search changes refetch through a full-page spinner."""
