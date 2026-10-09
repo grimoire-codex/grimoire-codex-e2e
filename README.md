@@ -237,6 +237,7 @@ One test module per page (or per family of pages that share a component):
 | Module | Covers |
 | --- | --- |
 | `test_smoke.py`, `test_auth.py`, `test_admin.py` | app boot, login/logout, role boundaries |
+| `test_guest_access.py` | guest invite codes: the GM making one, a guest entering with it, refused/regenerated/removed codes |
 | `test_library.py` | the library home: special collections, grid, grouping, sort/filter, saved filters, view modes, bulk actions, recently opened |
 | `test_system_detail.py` | a system's page: shelves, paging, search within, editing, download/rescan dialogs, book actions, bulk |
 | `test_reader.py` | the reader: navigation, zoom, page/spread/PDF modes, contents, search, bookmarks, details, shortcuts |
@@ -250,7 +251,7 @@ One test module per page (or per family of pages that share a component):
 | `test_vtt_editor.py`, `test_token_editor.py` | the map (Universal VTT) and token editors |
 
 Not covered: OIDC login, first-run setup against the standing server (it is
-already initialised — `run_local.sh` covers it), guest-code login, add-on and
+already initialised — `run_local.sh` covers it), add-on and
 content-pack installation, backups, campaign scheduling and availability,
 wiki templates/import/export, and character-sheet field editing in depth.
 

@@ -1,0 +1,237 @@
+"""Guest invite codes: a GM hands out a code, a guest enters a campaign with it.
+
+Guest access is an instance setting and off by default, so the fixture turns
+it on for the test and puts it back afterwards (skipping if the server pins
+it with GUEST_ACCESS_ENABLED). Covers the login page hiding the code entry
+while guest access is off, a GM creating a guest from the campaign's roster,
+a guest entering with that code and landing in the campaign, a guest kept
+out of the library, a deep link pre-filling the code, and codes that stop
+working once regenerated or once the guest is removed.
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Iterator
+
+import pytest
+from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.webdriver import WebDriver
+
+from grimoire_e2e import ApiClient, waits
+from grimoire_e2e import locators as L
+from grimoire_e2e.config import Settings
+from grimoire_e2e.i18n import t
+from grimoire_e2e.pages import BasePage, LoginPage
+from grimoire_e2e.pages.campaigns import CampaignDetailPage
+
+pytestmark = pytest.mark.auth
+
+GUEST_CODE = (By.ID, "guest-code")
+
+
+def _set_guest_access(api: ApiClient, on: bool) -> None:
+    api.patch("/settings", json={"guest_access_enabled": on})
+
+
+@pytest.fixture
+def guest_access(api: ApiClient, destructive: None) -> Iterator[None]:
+    current = api.get("/settings")
+    if current.get("guest_access_env_locked"):
+        pytest.skip("GUEST_ACCESS_ENABLED pins guest access on this server")
+    _set_guest_access(api, True)
+    yield
+    _set_guest_access(api, bool(current.get("guest_access_enabled")))
+
+
+@pytest.fixture
+def guest_access_off(api: ApiClient, destructive: None) -> Iterator[None]:
+    current = api.get("/settings")
+    if current.get("guest_access_env_locked"):
+        pytest.skip("GUEST_ACCESS_ENABLED pins guest access on this server")
+    _set_guest_access(api, False)
+    yield
+    _set_guest_access(api, bool(current.get("guest_access_enabled")))
+
+
+@pytest.fixture
+def campaign(api: ApiClient, guest_access: None) -> Iterator[dict]:
+    created = api.post(
+        "/campaigns",
+        json={
+            "name": f"e2e campaign guests {uuid.uuid4().hex[:6]}",
+            "description": "",
+            "is_gm_campaign": True,
+        },
+    )
+    yield created
+    for guest in api.get(f"/campaigns/{created['id']}/guests") or []:
+        api.delete(f"/campaigns/{created['id']}/guests/{guest['id']}")
+    api.delete(f"/campaigns/{created['id']}")
+
+
+@pytest.fixture
+def guest(api: ApiClient, campaign: dict) -> dict:
+    return api.post(f"/campaigns/{campaign['id']}/guests", json={"nickname": "E2E Guest"})
+
+
+class GuestLogin(BasePage):
+    """The guest half of the login screen."""
+
+    path = "/"
+
+    def reveal(self) -> None:
+        if not self.has(GUEST_CODE):
+            self.click(L.button("login.haveInviteCode"))
+        waits.visible(self.driver, GUEST_CODE)
+
+    def enter(self, code: str) -> None:
+        self.reveal()
+        box = self.driver.find_element(*GUEST_CODE)
+        box.clear()
+        box.send_keys(code)
+        self.click(L.button("login.enterAsGuest"))
+
+
+def _login_screen(
+    driver: WebDriver, settings: Settings, logged_out: None, query: str = ""
+) -> GuestLogin:
+    page = GuestLogin(driver, settings)
+    driver.get(settings.url(f"/{query}"))
+    waits.visible(driver, (By.ID, "login-username"), settings.slow_timeout)
+    return page
+
+
+def _refused(page: GuestLogin) -> None:
+    """The code was turned away: an error shows and no app shell appears."""
+    waits.wait_for(
+        page.driver,
+        lambda d: page.has_text_anywhere(t("login.guestInvalidCode"))
+        or page.has_text_anywhere("Invalid invite code"),
+        message="no error for a code that should be refused",
+    )
+    assert not page.has(page.NAV)
+
+
+# --------------------------------------------------------------------------
+# The login screen
+# --------------------------------------------------------------------------
+
+
+def test_code_entry_is_hidden_while_guest_access_is_off(
+    guest_access_off: None, driver: WebDriver, settings: Settings, logged_out: None
+) -> None:
+    page = _login_screen(driver, settings, logged_out)
+    assert not page.has(L.button("login.haveInviteCode"))
+    assert not page.has(GUEST_CODE)
+
+
+def test_a_guest_enters_with_their_code_and_lands_in_the_campaign(
+    guest: dict, campaign: dict, driver: WebDriver, settings: Settings, logged_out: None
+) -> None:
+    page = _login_screen(driver, settings, logged_out)
+    page.enter(guest["guest_code"])
+
+    page.wait_for_app_shell(timeout=settings.slow_timeout)
+    waits.url_contains(driver, f"/campaigns/{campaign['id']}")
+    CampaignDetailPage(driver, settings).wait_loaded(campaign["name"])
+    # A guest's sidebar has no library at all.
+    assert not page.has(page.nav_locator("/library"))
+
+
+def test_a_guest_cannot_reach_the_library(
+    guest: dict, campaign: dict, driver: WebDriver, settings: Settings, logged_out: None
+) -> None:
+    page = _login_screen(driver, settings, logged_out)
+    page.enter(guest["guest_code"])
+    waits.url_contains(driver, f"/campaigns/{campaign['id']}")
+
+    driver.get(settings.url("/library"))
+    page.wait_for_app_shell()
+    waits.wait_for(
+        driver,
+        lambda d: "/campaigns" in d.current_url,
+        message="a guest was allowed to stay on /library",
+    )
+
+
+def test_a_deep_link_prefills_the_code(
+    guest: dict, driver: WebDriver, settings: Settings, logged_out: None
+) -> None:
+    _login_screen(driver, settings, logged_out, query=f"guest?code={guest['guest_code']}")
+    box = waits.visible(driver, GUEST_CODE)
+    assert box.get_attribute("value") == guest["guest_code"]
+
+
+def test_an_unknown_code_is_refused(
+    guest_access: None, driver: WebDriver, settings: Settings, logged_out: None
+) -> None:
+    page = _login_screen(driver, settings, logged_out)
+    page.enter("NOTACODE00")
+    _refused(page)
+
+
+def test_a_regenerated_code_replaces_the_old_one(
+    guest: dict,
+    campaign: dict,
+    api: ApiClient,
+    driver: WebDriver,
+    settings: Settings,
+    logged_out: None,
+) -> None:
+    fresh = api.post(f"/campaigns/{campaign['id']}/guests/{guest['id']}/regenerate")
+    guests = api.get(f"/campaigns/{campaign['id']}/guests")
+    new_code = fresh.get("guest_code") or next(
+        g["guest_code"] for g in guests if g["id"] == guest["id"]
+    )
+    assert new_code != guest["guest_code"]
+
+    page = _login_screen(driver, settings, logged_out)
+    page.enter(guest["guest_code"])
+    _refused(page)
+
+    page.enter(new_code)
+    waits.url_contains(driver, f"/campaigns/{campaign['id']}")
+
+
+def test_a_removed_guest_can_no_longer_enter(
+    guest: dict,
+    campaign: dict,
+    api: ApiClient,
+    driver: WebDriver,
+    settings: Settings,
+    logged_out: None,
+) -> None:
+    api.delete(f"/campaigns/{campaign['id']}/guests/{guest['id']}")
+    page = _login_screen(driver, settings, logged_out)
+    page.enter(guest["guest_code"])
+    _refused(page)
+
+
+# --------------------------------------------------------------------------
+# The GM's side
+# --------------------------------------------------------------------------
+
+
+def test_a_gm_creates_a_guest_whose_code_works(
+    campaign: dict, as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
+) -> None:
+    detail = CampaignDetailPage(driver, settings).open_campaign(campaign["id"])
+    detail.wait_loaded(campaign["name"])
+    detail.roster_button("guests.guests").click()
+    nickname = waits.visible(
+        driver,
+        (By.CSS_SELECTOR, f"input[placeholder={L.css_string(t('guests.nicknamePlaceholder'))}]"),
+    )
+    nickname.send_keys("Table Guest")
+    detail.click(L.button("guests.add"))
+
+    code_element = waits.wait_for(
+        driver,
+        lambda d: [c for c in d.find_elements(By.TAG_NAME, "code") if waits.safe_text(c).strip()],
+        message="the new guest's code never appeared",
+    )[0]
+    code = waits.safe_text(code_element).strip()
+    assert code in {g["guest_code"] for g in api.get(f"/campaigns/{campaign['id']}/guests")}
+
+    # The code the GM sees is one a guest can actually use.
+    ApiClient(settings).post("/auth/guest-login", json={"code": code})
