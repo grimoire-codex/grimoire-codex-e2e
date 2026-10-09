@@ -261,13 +261,25 @@ def test_a_token_opens_in_the_token_editor(
     waits.url_contains(driver, f"/tokens/{token['id']}/editor")
 
 
+def _audio_state(driver: WebDriver) -> dict:
+    return driver.execute_script(
+        "const a = document.querySelector('audio'); return a ? {src: a.currentSrc,"
+        " ready: a.readyState, network: a.networkState, paused: a.paused,"
+        " error: a.error && a.error.code} : null;"
+    )
+
+
 def test_the_audio_player_plays_and_pauses(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
 ) -> None:
-    track = api.get("/audio", params={"limit": 1})["audio"][0]
+    tracks = api.get("/audio", params={"limit": 500})["audio"]
+    track = next((a for a in tracks if a["filename"].lower().endswith(".mp3")), tracks[0])
     page = _open(driver, settings, "audio", track)
     page.click(L.aria("audio.play", tag="button"))
-    waits.visible(driver, L.aria("audio.pause", tag="button"), settings.slow_timeout)
+    try:
+        waits.visible(driver, L.aria("audio.pause", tag="button"), settings.slow_timeout)
+    except waits.TimeoutException:
+        pytest.fail(f"playback never started; <audio> state: {_audio_state(driver)}")
     page.click(L.aria("audio.pause", tag="button"))
     waits.visible(driver, L.aria("audio.play", tag="button"))
 
