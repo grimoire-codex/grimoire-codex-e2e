@@ -61,6 +61,11 @@ class BasePage:
     def has(self, locator: waits.Locator) -> bool:
         return waits.is_present(self.driver, locator)
 
+    def has_text(self, text: str) -> bool:
+        """Whether `text` appears anywhere in the page's main content."""
+        mains = self.driver.find_elements(By.TAG_NAME, "main")
+        return bool(mains) and text in waits.safe_text(mains[0])
+
     def text_of(self, locator: waits.Locator, timeout: Optional[int] = None) -> str:
         return waits.safe_text(self.find(locator, timeout))
 

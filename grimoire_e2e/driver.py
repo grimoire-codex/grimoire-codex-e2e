@@ -28,6 +28,10 @@ def _chrome_options(settings: Settings) -> webdriver.ChromeOptions:
     # The app picks its language from navigator.languages when nothing is
     # stored; selectors resolve i18n keys against en-US (see i18n.py).
     opts.add_argument(f"--lang={LANGUAGE}")
+    # Headless Chrome intermittently refuses play() under its autoplay policy
+    # even after a click, which makes audio/video tests flaky for reasons that
+    # have nothing to do with the app.
+    opts.add_argument("--autoplay-policy=no-user-gesture-required")
     opts.add_experimental_option(
         "prefs",
         {
