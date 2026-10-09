@@ -77,3 +77,32 @@ def t(key: str, **values: Any) -> str:
         lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0),
         template,
     )
+
+
+def pattern(key: str, **values: Any) -> "re.Pattern[str]":
+    """A regex matching any rendering of `key`.
+
+    Placeholders given in `values` are filled in literally; `{{count}}`
+    otherwise matches digits and any other placeholder matches lazily. Both
+    plural forms are accepted, so the count need not be known in advance —
+    read it back with `.search(text)` and the first `\\d+` group.
+    """
+    forms = [_lookup(key + "_one"), _lookup(key + "_other"), _lookup(key)]
+    forms = list(dict.fromkeys(f for f in forms if isinstance(f, str)))
+    if not forms:
+        raise KeyError(f"no UI string for i18n key {key!r} in {locale_file()}")
+
+    def compile_form(template: str) -> str:
+        out, last = [], 0
+        for m in re.finditer(r"\{\{\s*(\w+)\s*\}\}", template):
+            out.append(re.escape(template[last : m.start()]))
+            name = m.group(1)
+            if name in values:
+                out.append(re.escape(str(values[name])))
+            else:
+                out.append(r"(\d+)" if name == "count" else r"(.*?)")
+            last = m.end()
+        out.append(re.escape(template[last:]))
+        return "".join(out)
+
+    return re.compile("|".join(f"(?:{compile_form(f)})" for f in forms))
