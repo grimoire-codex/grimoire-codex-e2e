@@ -48,24 +48,24 @@ test server, a throwaway local one, or anything else. Variables can also go in a
 gitignored `.env` at the repo root (see `.env.example`); the real environment
 always wins over the file.
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `GRIMOIRE_BASE_URL` | `http://localhost:9481` | Instance under test |
-| `GRIMOIRE_BROWSER` | `chrome` | `chrome` or `firefox` |
-| `GRIMOIRE_HEADLESS` | `1` | `0` to watch the browser work |
-| `GRIMOIRE_REMOTE_URL` | – | Selenium Grid endpoint; empty runs locally |
-| `GRIMOIRE_TIMEOUT` | `15` | Seconds for ordinary explicit waits |
-| `GRIMOIRE_SLOW_TIMEOUT` | `60` | Budget for slow work (cold PDF page render) |
-| `GRIMOIRE_ADMIN_USER` | `e2e_admin` | Admin account the suite uses |
-| `GRIMOIRE_ADMIN_PASSWORD` | `e2e-password-123` | …and its password |
-| `GRIMOIRE_ARTIFACT_DIR` | `artifacts` | Where failure screenshots land |
-| `GRIMOIRE_ALLOW_DESTRUCTIVE` | `1` | `0` skips tests that create/delete data, and stops seeding |
-| `GRIMOIRE_FIXTURE_CACHE` | `.fixture-cache` | Where `fetch_fixtures.py` mirrors the source library |
-| `GRIMOIRE_CLI` | `grimoire-cli` on `PATH` | The `grimoire-cli` binary the fetcher drives |
-| `GRIMOIRE_REPO` | `../grimoire` | App checkout `run_local.sh` serves, and whose `en-US.json` selectors resolve against |
-| `GRIMOIRE_LOCALE_FILE` | – | Explicit path to the app's `en-US.json`, overriding `GRIMOIRE_REPO` |
-| `GRIMOIRE_SEED` | `1` | `0` makes `run_local.sh` skip seeding |
-| `GRIMOIRE_SEED_SOURCE` | `sample` | What `run_local.sh` seeds: `sample` or `cache` |
+| Variable                     | Default                  | Meaning                                                                              |
+| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------ |
+| `GRIMOIRE_BASE_URL`          | `http://localhost:9481`  | Instance under test                                                                  |
+| `GRIMOIRE_BROWSER`           | `chrome`                 | `chrome` or `firefox`                                                                |
+| `GRIMOIRE_HEADLESS`          | `1`                      | `0` to watch the browser work                                                        |
+| `GRIMOIRE_REMOTE_URL`        | –                        | Selenium Grid endpoint; empty runs locally                                           |
+| `GRIMOIRE_TIMEOUT`           | `15`                     | Seconds for ordinary explicit waits                                                  |
+| `GRIMOIRE_SLOW_TIMEOUT`      | `60`                     | Budget for slow work (cold PDF page render)                                          |
+| `GRIMOIRE_ADMIN_USER`        | `e2e_admin`              | Admin account the suite uses                                                         |
+| `GRIMOIRE_ADMIN_PASSWORD`    | `e2e-password-123`       | …and its password                                                                    |
+| `GRIMOIRE_ARTIFACT_DIR`      | `artifacts`              | Where failure screenshots land                                                       |
+| `GRIMOIRE_ALLOW_DESTRUCTIVE` | `1`                      | `0` skips tests that create/delete data, and stops seeding                           |
+| `GRIMOIRE_FIXTURE_CACHE`     | `.fixture-cache`         | Where `fetch_fixtures.py` mirrors the source library                                 |
+| `GRIMOIRE_CLI`               | `grimoire-cli` on `PATH` | The `grimoire-cli` binary the fetcher drives                                         |
+| `GRIMOIRE_REPO`              | `../grimoire`            | App checkout `run_local.sh` serves, and whose `en-US.json` selectors resolve against |
+| `GRIMOIRE_LOCALE_FILE`       | –                        | Explicit path to the app's `en-US.json`, overriding `GRIMOIRE_REPO`                  |
+| `GRIMOIRE_SEED`              | `1`                      | `0` makes `run_local.sh` skip seeding                                                |
+| `GRIMOIRE_SEED_SOURCE`       | `sample`                 | What `run_local.sh` seeds: `sample` or `cache`                                       |
 
 A few flags are also available as pytest options: `--base-url`, `--browser`,
 `--headed`.
@@ -124,7 +124,7 @@ Never write English UI copy into a selector. The suite pins the app to `en-US`
 against the app's own `frontend/src/locales/en-US.json`, read from the Grimoire
 checkout beside this repo (`GRIMOIRE_REPO`, or `GRIMOIRE_LOCALE_FILE`). A
 reworded label still matches; a renamed key fails naming the key. Matching on
-*data* — a system's name, a book's title — is fine; it isn't translated.
+_data_ — a system's name, a book's title — is fine; it isn't translated.
 
 **Shared controls live in `pages/components.py`:** the sort/filter bar, the
 filter modal, saved filters, the view-mode toggle and the bulk-selection bar
@@ -211,7 +211,7 @@ These were found the hard way while building the suite; they will bite again.
   immediately after `driver.get` finds neither the login form nor the app shell.
   Wait for whichever you expect.
 - **Nothing can be created at the library root over the API.** `POST
-  /api/files/folder` and uploads both reject the root, so an empty library
+/api/files/folder` and uploads both reject the root, so an empty library
   cannot be bootstrapped through the app — the collection folders have to be
   made on disk. `run_local.sh` creates them in its temp library.
 - **Upload with `on_conflict=skip`, not the server default.** The default,
@@ -234,21 +234,21 @@ rate-limit and token-wipe issues above were both diagnosed straight from it.
 
 One test module per page (or per family of pages that share a component):
 
-| Module | Covers |
-| --- | --- |
-| `test_smoke.py`, `test_auth.py`, `test_admin.py` | app boot, login/logout, role boundaries |
-| `test_guest_access.py` | guest invite codes: the GM making one, a guest entering with it, refused/regenerated/removed codes |
-| `test_library.py` | the library home: special collections, grid, grouping, sort/filter, saved filters, view modes, bulk actions, recently opened |
-| `test_system_detail.py` | a system's page: shelves, paging, search within, editing, download/rescan dialogs, book actions, bulk |
-| `test_reader.py` | the reader: navigation, zoom, page/spread/PDF modes, contents, search, bookmarks, details, shortcuts |
-| `test_galleries.py` | maps / tokens / audio / models galleries (each test runs per gallery) |
-| `test_media_detail.py` | a map / token / audio / model item's page (per kind), plus each kind's own pane |
-| `test_search.py`, `test_favorites.py`, `test_tags.py` | global search, favorites, tags |
-| `test_campaigns.py`, `test_campaign_notes.py` | campaigns, invitations, resources, and the campaign wiki (incl. GM secrets) |
-| `test_characters.py` | characters and character sheets |
-| `test_settings_*.py` | the settings tabs (account as a player; users, application, metadata, logs as admin) |
-| `test_file_manager.py`, `test_duplicates.py` | the file manager and duplicate detection |
-| `test_vtt_editor.py`, `test_token_editor.py` | the map (Universal VTT) and token editors |
+| Module                                                | Covers                                                                                                                       |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `test_smoke.py`, `test_auth.py`, `test_admin.py`      | app boot, login/logout, role boundaries                                                                                      |
+| `test_guest_access.py`                                | guest invite codes: the GM making one, a guest entering with it, refused/regenerated/removed codes                           |
+| `test_library.py`                                     | the library home: special collections, grid, grouping, sort/filter, saved filters, view modes, bulk actions, recently opened |
+| `test_system_detail.py`                               | a system's page: shelves, paging, search within, editing, download/rescan dialogs, book actions, bulk                        |
+| `test_reader.py`                                      | the reader: navigation, zoom, page/spread/PDF modes, contents, search, bookmarks, details, shortcuts                         |
+| `test_galleries.py`                                   | maps / tokens / audio / models galleries (each test runs per gallery)                                                        |
+| `test_media_detail.py`                                | a map / token / audio / model item's page (per kind), plus each kind's own pane                                              |
+| `test_search.py`, `test_favorites.py`, `test_tags.py` | global search, favorites, tags                                                                                               |
+| `test_campaigns.py`, `test_campaign_notes.py`         | campaigns, invitations, resources, and the campaign wiki (incl. GM secrets)                                                  |
+| `test_characters.py`                                  | characters and character sheets                                                                                              |
+| `test_settings_*.py`                                  | the settings tabs (account as a player; users, application, metadata, logs as admin)                                         |
+| `test_file_manager.py`, `test_duplicates.py`          | the file manager and duplicate detection                                                                                     |
+| `test_vtt_editor.py`, `test_token_editor.py`          | the map (Universal VTT) and token editors                                                                                    |
 
 Not covered: OIDC login, first-run setup against the standing server (it is
 already initialised — `run_local.sh` covers it), add-on and
