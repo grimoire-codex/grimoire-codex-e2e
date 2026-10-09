@@ -18,7 +18,8 @@ from grimoire_e2e import ApiClient, waits
 from grimoire_e2e import locators as L
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
-from grimoire_e2e.pages import BasePage, LoginPage
+from grimoire_e2e.pages import LoginPage
+from grimoire_e2e.pages.favorites import FavoritesPage
 
 pytestmark = pytest.mark.favorites
 
@@ -31,39 +32,6 @@ TYPES = {
     "audio": ("/audio/", "favorites.audio"),
     "model": ("/models/", "favorites.models"),
 }
-
-
-class FavoritesPage(BasePage):
-    path = "/favorites"
-
-    def wait_loaded(self) -> None:
-        self.wait_for_app_shell(timeout=self.settings.slow_timeout)
-        waits.wait_for(
-            self.driver,
-            lambda d: self.has_text(t("favorites.title")) or self.has_text(t("favorites.empty")),
-            timeout=self.settings.slow_timeout,
-        )
-
-    def section(self, title_key: str, count: int):
-        """A section's header button, matched on its rendered (uppercased) title."""
-        expected = t(title_key, count=count).casefold()
-        return waits.wait_for(
-            self.driver,
-            lambda d: next(
-                (
-                    b
-                    for b in d.find_elements(
-                        By.CSS_SELECTOR, "main section > button[aria-expanded]"
-                    )
-                    if waits.safe_text(b).strip().casefold() == expected
-                ),
-                None,
-            ),
-            message=f"no section titled {expected!r}",
-        )
-
-    def link(self, href: str):
-        return self.driver.find_elements(By.CSS_SELECTOR, f'main a[href="{href}"]')
 
 
 @pytest.fixture
