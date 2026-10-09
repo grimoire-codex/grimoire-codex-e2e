@@ -187,6 +187,10 @@ These were found the hard way while building the suite; they will bite again.
   part-way through a full run and fail with 429s that look like app bugs.
   Only the auth tests use the form; everything else takes a session token from
   the API and injects it. `run_local.sh` also raises the limit on its server.
+  Tests that sign in as a fresh throwaway player still spend one login each, so
+  `ApiClient` waits out a 429 from the auth endpoints (honouring `Retry-After`)
+  rather than failing. Against the standing test server, setting
+  `AUTH_RATE_LIMIT` higher (e.g. `1000/minute`) removes those pauses.
 - **The token must be injected before the SPA ever boots.** `AuthContext` runs
   on mount and calls `localStorage.removeItem` when it finds no valid token. Any
   sequence that loads the app first and writes the token second races that

@@ -8,6 +8,7 @@ from __future__ import annotations
 from selenium.webdriver.common.by import By
 
 from .. import waits
+from ..i18n import t
 from .base import BasePage
 
 
@@ -31,6 +32,23 @@ class SettingsPage(BasePage):
         self.driver.get(self.settings.url(f"/settings/{tab}"))
         self.wait_for_app_shell(timeout=self.settings.slow_timeout)
         waits.url_contains(self.driver, f"/settings/{tab}")
+
+    def expand_group(self, title_key: str) -> None:
+        """Open a collapsible settings group (Profile, Appearance, Security, …)."""
+        title = t(title_key)
+
+        def header(driver):
+            for button in driver.find_elements(By.CSS_SELECTOR, "main button[aria-expanded]"):
+                if waits.safe_text(button).splitlines()[:1] == [title]:
+                    return button
+            return None
+
+        button = waits.wait_for(self.driver, header, message=f"no settings group {title!r}")
+        if button.get_attribute("aria-expanded") != "true":
+            button.click()
+            waits.wait_for(
+                self.driver, lambda d: header(d).get_attribute("aria-expanded") == "true"
+            )
 
     def logout(self) -> None:
         """Log out via the sidebar control and wait for the login screen."""

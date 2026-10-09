@@ -10,7 +10,7 @@ import mimetypes
 import pathlib
 import time
 import uuid
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import requests
 
@@ -63,6 +63,8 @@ class ApiClient:
             return self._session.request(method, url, headers=headers, timeout=timeout, **kwargs)
 
         resp = send()
+        if resp.status_code == 429 and path in _NO_REAUTH:
+            resp = self._wait_out_rate_limit(resp, send)
         if resp.status_code == 401 and self._credentials and path not in _NO_REAUTH:
             # Expired token: log in again and retry once. A streamed upload body
             # re-reads its file on each iteration, so the retry resends it whole.
@@ -87,6 +89,29 @@ class ApiClient:
                 f"{resp.headers.get('content-type', 'unknown')} — "
                 "does this endpoint exist?",
             ) from None
+
+    #: How long to keep retrying a rate-limited login before giving up — a
+    #: little over the server's one-minute window.
+    RATE_LIMIT_BUDGET = 75
+
+    def _wait_out_rate_limit(
+        self, resp: requests.Response, send: "Callable[[], requests.Response]"
+    ) -> requests.Response:
+        """Retry an auth request the server rate-limited, until the window opens.
+
+        The auth endpoints allow 10 requests a minute by default. Tests that
+        sign in as a fresh throwaway player each burn one, so a long run hits
+        the limit; that is a property of the server, not a failure of the test.
+        This is the one deliberate sleep in the suite: it waits on a server
+        quota, not on the UI. Raising AUTH_RATE_LIMIT on the target avoids it.
+        """
+        deadline = time.monotonic() + self.RATE_LIMIT_BUDGET
+        while resp.status_code == 429 and time.monotonic() < deadline:
+            retry_after = resp.headers.get("Retry-After", "")
+            pause = float(retry_after) if retry_after.isdigit() else 5.0
+            time.sleep(min(pause, max(0.0, deadline - time.monotonic())))
+            resp = send()
+        return resp
 
     def get(self, path: str, **kwargs: Any) -> Any:
         return self._request("GET", path, **kwargs)
