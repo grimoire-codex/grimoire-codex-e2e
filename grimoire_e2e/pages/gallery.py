@@ -88,10 +88,11 @@ class GalleryPage(BasePage):
     def wait_settled(self, polls: int = 4) -> None:
         """Wait until the gallery stops reloading.
 
-        A flat list pages its items in behind the first screenful, and each
-        page currently re-mounts the gallery (see test_galleries.py). Anything
-        clicked mid-load can be swallowed, so this waits for the spinner to be
-        gone and the rendered cards to hold still across consecutive polls.
+        A flat list pages its items in behind the first screenful, and before
+        grimoire#611 each reload re-mounted the gallery (see test_galleries.py).
+        Anything clicked mid-load could be swallowed, so this waits for the
+        spinner to be gone and the rendered cards to hold still across
+        consecutive polls.
         """
         history: list[tuple] = []
 
@@ -151,8 +152,9 @@ class GalleryPage(BasePage):
     def clear_search(self) -> None:
         """Clear the search with its ✕ button, re-clicking until it sticks.
 
-        A click that lands while the gallery re-mounts for the previous query
-        is lost, so this keeps clicking the button while it is still shown.
+        On servers before grimoire#611 a click that landed while the gallery
+        re-mounted for the previous query was lost, so this keeps clicking the
+        button while it is still shown.
         """
         clear = L.aria("common.clearSearch", tag="button")
 

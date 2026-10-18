@@ -231,9 +231,10 @@ def test_view_modes_keep_rendering_cards(flat: GalleryPage) -> None:
 def _apply_favorites_filter(page: GalleryPage, attempts: int = 5) -> None:
     """Tick "Favorites only" and confirm it took.
 
-    A gallery refetch that lands while the dialog is open re-mounts the page
-    and swallows the click (the bug recorded by the xfail below), so the badge
-    on the Filters button is the confirmation, with a retry.
+    Before grimoire#611 a gallery refetch re-mounted the page and swallowed
+    the click (test_filters_dialog_stays_open_while_filtering now guards the
+    fix). The badge on the Filters button stays the confirmation, with a
+    retry, so this still works against an older server.
     """
     def tick() -> None:
         modal = page.bar.open_filters()
@@ -275,15 +276,6 @@ def test_favorites_filter_shows_only_favorites(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: changing a filter makes the gallery refetch through its full-page "
-        "loading spinner (`if (!gallery.data) return <Spinner/>`), which unmounts the "
-        "Filters dialog - so only one filter can be set per opening, and the save-preset "
-        "field is lost. The library page keeps the dialog open."
-    ),
-)
 def test_filters_dialog_stays_open_while_filtering(flat: GalleryPage) -> None:
     modal = flat.bar.open_filters()
     modal.set_toggle("sortFilter.filterFavorites", True)
