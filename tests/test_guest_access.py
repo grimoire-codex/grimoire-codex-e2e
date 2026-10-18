@@ -80,9 +80,21 @@ class GuestLogin(BasePage):
     path = "/"
 
     def reveal(self) -> None:
-        if not self.has(GUEST_CODE):
-            self.click(L.button("login.haveInviteCode"))
-        waits.visible(self.driver, GUEST_CODE)
+        """Show the invite-code box, re-clicking until it is there.
+
+        Under a loaded run a click can land while the login screen is still
+        settling and be lost, leaving the box hidden; keep asking until it shows.
+        """
+
+        def shown(driver) -> bool:
+            if any(e.is_displayed() for e in driver.find_elements(*GUEST_CODE)):
+                return True
+            for button in driver.find_elements(*L.button("login.haveInviteCode")):
+                if button.is_displayed() and button.is_enabled():
+                    button.click()
+            return False
+
+        waits.wait_for(self.driver, shown, message="the invite-code box never showed")
 
     def enter(self, code: str) -> None:
         self.reveal()

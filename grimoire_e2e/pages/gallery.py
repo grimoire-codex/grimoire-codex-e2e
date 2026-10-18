@@ -42,6 +42,25 @@ KINDS = {
 }
 
 
+def card_label(kind: str, item: dict) -> str:
+    """The label a gallery card carries (its link's aria-label) for an API item.
+
+    A filename, except for audio, which reads its tags (app issue #494, mirrored
+    from frontend/src/components/audio/trackLabel.js): the title, led by a
+    zero-padded track number when there is one; with no title, the filename
+    without its extension; an archive keeps its whole filename.
+    """
+    filename = item["filename"]
+    if kind != "audio" or item.get("is_archive"):
+        return filename
+    title = item.get("title")
+    if not title:
+        dot = filename.rfind(".")
+        return filename[:dot] if dot > 0 else filename
+    number = item.get("track_number")
+    return f"{int(number):02d} · {title}" if number else title
+
+
 class GalleryPage(BasePage):
     MAIN = (By.TAG_NAME, "main")
 

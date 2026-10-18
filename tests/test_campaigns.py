@@ -15,7 +15,9 @@ import uuid
 from typing import Callable, Iterator
 
 import pytest
+from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
+from selenium.webdriver.support.ui import Select
 
 from grimoire_e2e import ApiClient, waits
 from grimoire_e2e import locators as L
@@ -201,11 +203,11 @@ def test_adding_a_map_to_a_campaign_from_its_page(
     map_page = MediaDetailPage(driver, settings, "maps").open_item(item["id"])
     map_page.wait_loaded(item["filename"])
 
-    map_page.click(L.title("resources.addToCampaign", tag="button"))
-    waits.clickable(
-        driver, ("xpath", f"//button[contains(., {L.xpath_string(campaign['name'])})]")
-    ).click()
-    waits.wait_for(driver, lambda d: d.find_elements(*L.text("resources.added")))
+    map_page.add_to_campaign()
+    dialog = waits.visible(driver, (By.CSS_SELECTOR, '[role="dialog"]'))
+    Select(dialog.find_element(By.TAG_NAME, "select")).select_by_value(campaign["id"])
+    dialog.find_element(*L.button("addToCampaign.add")).click()
+    waits.gone(driver, (By.CSS_SELECTOR, '[role="dialog"]'))
 
     page = _detail(driver, settings, campaign)
     waits.wait_for(

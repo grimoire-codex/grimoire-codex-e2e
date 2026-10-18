@@ -24,7 +24,7 @@ from grimoire_e2e import locators as L
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
 from grimoire_e2e.pages import LoginPage
-from grimoire_e2e.pages.gallery import KINDS, GalleryPage
+from grimoire_e2e.pages.gallery import KINDS, GalleryPage, card_label
 
 pytestmark = pytest.mark.gallery
 
@@ -186,7 +186,7 @@ def test_searching_finds_an_item_and_clears(flat: GalleryPage, api: ApiClient, k
     target = items[0]["filename"]
 
     flat.search(target)
-    flat.wait_for_card(target)
+    flat.wait_for_card(card_label(kind, items[0]))
     waits.wait_for(
         flat.driver,
         lambda d: flat.subtitle() != t(f"{flat.kind.i18n}.subtitle", count=total),

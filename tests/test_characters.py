@@ -42,7 +42,12 @@ class CharactersPage(BasePage):
         By.XPATH,
         f"//main//button[contains(., {L.xpath_string(t('characters.manageSheets'))})]",
     )
-    IMPORT = L.aria("characters.importCharacter", tag="input")
+    # Importing opens a dialog (file, or a link through an importer add-on).
+    IMPORT = (
+        By.XPATH,
+        f"//main//button[contains(., {L.xpath_string(t('characters.importCharacter'))})]",
+    )
+    IMPORT_FILE = L.aria("characters.importChooseFile", tag="input")
     NAME = (By.ID, "new-character-name")
 
     def wait_loaded(self) -> None:
@@ -52,6 +57,21 @@ class CharactersPage(BasePage):
             lambda d: self.has_text(t("characters.title")) and not d.find_elements(*SPINNER),
             timeout=self.settings.slow_timeout,
         )
+
+    def import_file(self, path: pathlib.Path) -> None:
+        waits.clickable(self.driver, self.IMPORT).click()
+        # The dialog decides how to read a file from its list of importers. A
+        # file chosen before that list lands is sent to the importers rather
+        # than read as Grimoire's own, so wait for the list first.
+        heading = L.xpath_string(t("characters.importersHeading"))
+        waits.wait_for(
+            self.driver,
+            lambda d: d.find_elements(
+                By.XPATH, f'//*[@role="dialog"]//*[contains(normalize-space(.), {heading})]'
+            ),
+            message="the import dialog never listed its importers",
+        )
+        waits.present(self.driver, self.IMPORT_FILE).send_keys(str(path))
 
     def card_ids(self) -> list[str]:
         return [
@@ -252,5 +272,5 @@ def test_importing_a_non_json_file_is_rejected(
     bad = tmp_path / "not-a-character.json"
     bad.write_text("this is not json")
     page = _list(driver, settings)
-    driver.find_element(*CharactersPage.IMPORT).send_keys(str(bad))
+    page.import_file(bad)
     waits.wait_for(driver, lambda d: page.has_text(t("characters.importInvalidJson")))

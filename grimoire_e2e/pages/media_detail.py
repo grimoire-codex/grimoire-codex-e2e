@@ -1,9 +1,9 @@
 """A media item's own page: /maps/:id, /tokens/:id, /audio/:id, /models/:id.
 
 The four detail views are separate components built from the same parts —
-back button, previous/next within the folder with an "x of y" position,
-favorite, add-to-campaign, a download menu, and two tag sections (the
-folder's and the item's) — so one page object covers the shared surface and
+back button, previous/next within the folder with an "x of y" position, a
+download menu, a ⋮ menu (favorite, add to campaign, share), and two tag
+sections (the folder's and the item's) — so one page object covers the shared surface and
 tests add the kind-specific panes on top.
 """
 from __future__ import annotations
@@ -98,30 +98,63 @@ class MediaDetailPage(BasePage):
             key,
         )
 
-    # -- favorite ------------------------------------------------------------
+    # -- the ⋮ menu -----------------------------------------------------------
+    # Favourite, add to campaign and share live in the toolbar's overflow menu
+    # (DetailMoreMenu), portalled to <body>. Choosing an entry closes it.
 
-    def favorite_button(self) -> WebElement:
-        add, remove = t("common.addToFavorites"), t("common.removeFromFavorites")
+    MORE_MENU = L.aria("bookActions.menu", tag="button")
+    MENU_ITEMS = (By.CSS_SELECTOR, '[role="menu"] [role="menuitem"]')
+
+    def open_more_menu(self) -> list[WebElement]:
+        trigger = waits.clickable(self.driver, self.MORE_MENU)
+        if trigger.get_attribute("aria-expanded") != "true":
+            trigger.click()
+
+        def items(driver) -> Optional[list[WebElement]]:
+            found = driver.find_elements(*self.MENU_ITEMS)
+            return found if found and all(waits.safe_text(i) for i in found) else None
+
+        return waits.wait_for(self.driver, items, message="the ⋮ menu never opened")
+
+    def close_more_menu(self) -> None:
+        trigger = self.driver.find_element(*self.MORE_MENU)
+        if trigger.get_attribute("aria-expanded") == "true":
+            trigger.click()
+        waits.gone(self.driver, self.MENU_ITEMS)
+
+    def more_menu_item(self, key: str) -> WebElement:
+        expected = t(key)
         return waits.wait_for(
             self.driver,
             lambda d: next(
-                (
-                    b
-                    for b in d.find_elements(By.CSS_SELECTOR, "main button[aria-label]")
-                    if b.get_attribute("aria-label") in (add, remove) and b.is_displayed()
-                ),
+                (i for i in self.open_more_menu() if waits.safe_text(i).strip() == expected),
                 None,
             ),
-            message="no favorite button",
+            message=f"no {expected!r} in the ⋮ menu",
         )
 
+    # -- favorite ------------------------------------------------------------
+
     def is_favorite(self) -> bool:
-        return self.favorite_button().get_attribute("aria-label") == t("common.removeFromFavorites")
+        labels = [waits.safe_text(i).strip() for i in self.open_more_menu()]
+        self.close_more_menu()
+        return t("common.removeFromFavorites") in labels
 
     def toggle_favorite(self) -> None:
         before = self.is_favorite()
-        self.favorite_button().click()
-        waits.wait_for(self.driver, lambda d: self.is_favorite() != before)
+        key = "common.removeFromFavorites" if before else "common.addToFavorites"
+        self.more_menu_item(key).click()
+        waits.wait_for(
+            self.driver,
+            lambda d: self.is_favorite() != before,
+            message="the favorite never toggled",
+        )
+
+    # -- campaigns -------------------------------------------------------------
+
+    def add_to_campaign(self) -> None:
+        """Open the add-to-campaign dialog from the ⋮ menu."""
+        self.more_menu_item("resources.addToCampaign").click()
 
     # -- tags ---------------------------------------------------------------
 
