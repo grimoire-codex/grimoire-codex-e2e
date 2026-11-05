@@ -49,10 +49,12 @@ mkdir -p "$WORKDIR/data" "$WORKDIR/library"/{books,maps,tokens,audio,models}
 # AUTH_RATE_LIMIT: the auth endpoints default to 10/minute. The suite's login
 # tests drive the real form, which trips that limit part-way through a run and
 # produces 429s unrelated to the behaviour under test.
+# SECRET_KEY is set empty so Grimoire generates its own under the throwaway
+# DATA_PATH, whatever the calling shell exports.
 cd "$REPO_ROOT"
 DATA_PATH="$WORKDIR/data" \
 LIBRARY_PATH="$WORKDIR/library" \
-SECRET_KEY="e2e-local-secret-not-for-production" \
+SECRET_KEY="" \
 AUTH_RATE_LIMIT="1000/minute" \
 LOG_LEVEL="warning" \
   python3 -m uvicorn backend.main:app --host 127.0.0.1 --port "$PORT" \
