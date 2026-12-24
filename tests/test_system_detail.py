@@ -1,102 +1,58 @@
-"""A game system's page (/library/system/:id).
+"""An ordinary game system's page (/library/system/:id).
 
-Covers the three shapes the route renders (an ordinary system, a container of
-systems, the system-agnostic collection), navigation back out, category
-shelves and their collapse state, the flat list and its paging, sorting,
-search within the system, favorites, the system editor, the download and
-rescan dialogs, per-book actions, and bulk selection.
+Covers navigation back out, category shelves with their folders and collapse
+state, the flat list and its paging, sorting, filters and saved filters, search
+within the system, favorites, per-book actions, the download dialog, rescanning
+one system, showing a book on another system's shelf, and bulk selection,
+tagging and editing of books, with what a player and a GM may do.
 
-Which system each test uses is chosen from `/api/systems` by shape, so the
-suite adapts to whatever library the target holds and skips when a shape is
-missing.
+Collections of systems, the metadata editor and the compendium tab have modules
+of their own. The tests use named systems from the mock library: Tidewrack,
+which has a shelf in every category, and Starfall Reaches, which has more books
+than one page of the shelf.
 """
 from __future__ import annotations
 
 import re
 import uuid
-from typing import Iterator, Optional
+from typing import Iterator
 
 import pytest
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from grimoire_e2e import ApiClient, waits
+from grimoire_e2e import locators as L
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
+from grimoire_e2e.library_setup import remove_folder, temporary_system, unique, write_books
 from grimoire_e2e.pages import LibraryPage, LoginPage
+from grimoire_e2e.pages.book_links import BookLinksSection
+from grimoire_e2e.pages.bulk_edit import BookBulkEditDialog
 from grimoire_e2e.pages.system_detail import SystemDetailPage
+from grimoire_e2e.server import GrimoireServer
 
 pytestmark = pytest.mark.system
 
 
-# --------------------------------------------------------------------------
-# Picking systems by shape
-# --------------------------------------------------------------------------
+def _system(api: ApiClient, name: str) -> dict:
+    """A mock system by name, with its books."""
+    system = next(s for s in api.list_systems(include_children=True) if s["name"] == name)
+    books = api.list_books(system_id=system["id"], limit=500)
+    return {**system, "books": books}
 
 
 @pytest.fixture(scope="module")
-def all_systems(api: ApiClient) -> list[dict]:
-    rows = api.list_systems(include_children=True)
-    if not rows:
-        pytest.skip("library has no game systems indexed")
-    return rows
-
-
-def _books(api: ApiClient, system_id: str) -> list[dict]:
-    return api.get("/books", params={"system_id": system_id, "limit": 500})["books"]
+def shelf_system(api: ApiClient) -> dict:
+    return _system(api, "Tidewrack")
 
 
 @pytest.fixture(scope="module")
-def shelf_system(api: ApiClient, all_systems: list[dict]) -> dict:
-    """An ordinary system with several categories and a handful of books."""
-    candidates = sorted(
-        (
-            s
-            for s in all_systems
-            if not s.get("container_kind")
-            and not s.get("parent_id")
-            and not s.get("is_one_page")
-            and 5 <= s["book_count"] <= 60
-        ),
-        key=lambda s: s["book_count"],
-    )
-    for system in candidates:
-        books = _books(api, system["id"])
-        if len({b["category"] for b in books}) >= 3:
-            return {**system, "books": books}
-    pytest.skip("no ordinary system with three or more categories")
-
-
-@pytest.fixture(scope="module")
-def container(all_systems: list[dict]) -> dict:
-    found = next(
-        (
-            s
-            for s in all_systems
-            if s.get("container_kind")
-            and not s.get("is_system_agnostic")
-            and not s.get("is_one_page")
-            and s.get("child_count")
-        ),
-        None,
-    )
-    if found is None:
-        pytest.skip("library has no container system")
-    return found
-
-
-@pytest.fixture(scope="module")
-def big_system(all_systems: list[dict]) -> dict:
+def big_system(api: ApiClient) -> dict:
     """A system with more books than the shelf's first page (60)."""
-    found = max(
-        (s for s in all_systems if not s.get("container_kind") or s.get("is_system_agnostic")),
-        key=lambda s: s["book_count"],
-        default=None,
-    )
-    if found is None or found["book_count"] <= 60:
-        pytest.skip("no system with more than one page of books")
-    return found
+    return _system(api, "Starfall Reaches")
 
 
 def _open(driver: WebDriver, settings: Settings, system: dict) -> SystemDetailPage:
@@ -112,11 +68,13 @@ def shelf(
     return _open(driver, settings, shelf_system)
 
 
-def _pdf(books: list[dict]) -> dict:
-    book = next((b for b in books if b.get("mime_type") == "application/pdf"), None)
-    if book is None:
-        pytest.skip("system has no PDF books")
-    return book
+def _book(system: dict, title: str) -> dict:
+    return next(b for b in system["books"] if b["title"] == title)
+
+
+@pytest.fixture(scope="module")
+def core_book(shelf_system: dict) -> dict:
+    return _book(shelf_system, "Tidewrack Core Rules")
 
 
 # --------------------------------------------------------------------------
@@ -131,27 +89,6 @@ def test_top_level_system_backs_out_to_the_library(
     shelf.back_button("systemDetail.backToLibrary").click()
     LibraryPage(shelf.driver, shelf.settings).wait_loaded()
     assert shelf.current_path == "/library"
-
-
-def test_container_lists_its_children_and_opens_one(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient, container: dict
-) -> None:
-    children = api.get_system(container["id"]).get("children") or []
-    page = _open(driver, settings, container)
-    waits.wait_for(
-        driver,
-        lambda d: set(page.child_system_ids()) >= {c["id"] for c in children},
-        message="container did not list all of its child systems",
-    )
-
-    child = children[0]
-    driver.find_element(By.CSS_SELECTOR, f'a[href="/library/system/{child["id"]}"]').click()
-    page.wait_loaded(child["name"])
-    assert page.current_path == f"/library/system/{child['id']}"
-
-    # A child's back button returns to its container, not the library.
-    page.back_button("systemDetail.backTo", name=container["name"]).click()
-    waits.url_contains(driver, f"/library/system/{container['id']}")
 
 
 # --------------------------------------------------------------------------
@@ -171,8 +108,6 @@ def test_grouped_shelf_has_a_section_per_category_adding_up(
 
 def test_collapsing_sections_individually_and_all_at_once(shelf: SystemDetailPage) -> None:
     sections = shelf.sections()
-    if len(sections) < 2:
-        pytest.skip("need two category sections")
     first_label = re.sub(r"\(\d+\)\s*$", "", waits.safe_text(sections[0])).strip()
 
     if not shelf.is_expanded(sections[0]):
@@ -186,6 +121,32 @@ def test_collapsing_sections_individually_and_all_at_once(shelf: SystemDetailPag
     shelf.driver.find_element(*SystemDetailPage.COLLAPSE_ALL).click()
     waits.wait_for(shelf.driver, lambda d: not any(shelf.is_expanded(s) for s in shelf.sections()))
     assert not shelf.book_ids(), "collapsed sections still showed books"
+
+    # What was folded stays folded on the next visit.
+    shelf.section(first_label).click()
+    waits.wait_for(shelf.driver, lambda d: shelf.is_expanded(shelf.section(first_label)))
+    shelf.driver.refresh()
+    shelf.wait_loaded("Tidewrack")
+    waits.wait_for(shelf.driver, lambda d: shelf.sections())
+    assert [shelf.is_expanded(s) for s in shelf.sections()].count(True) == 1
+    assert shelf.is_expanded(shelf.section(first_label))
+
+
+def test_a_folder_inside_a_category_is_a_group_of_its_own(shelf: SystemDetailPage) -> None:
+    """Adventures/The Long Descent holds two books, shown under the folder's name."""
+    adventures = shelf.section(t("categories.adventure"))
+    if not shelf.is_expanded(adventures):
+        adventures.click()
+    folder = shelf.folder("The Long Descent")
+    assert waits.safe_text(folder).endswith("(2)")
+    if shelf.is_expanded(folder):
+        folder.click()
+    waits.wait_for(shelf.driver, lambda d: "Part One" not in shelf.book_titles())
+    assert "Nine Fathoms" in shelf.book_titles()
+    shelf.folder("The Long Descent").click()
+    waits.wait_for(
+        shelf.driver, lambda d: {"Part One", "Part Two"} <= set(shelf.book_titles())
+    )
 
 
 def test_ungrouped_shelf_lists_every_book_once(shelf: SystemDetailPage, shelf_system: dict) -> None:
@@ -216,6 +177,11 @@ def test_sorting_the_flat_list_by_title(shelf: SystemDetailPage, shelf_system: d
     shelf.wait_for_book_count(shelf_system["book_count"])
     shelf.bar.sort_by("title")
     shelf.bar.set_order("asc")
+    waits.wait_for(
+        shelf.driver,
+        lambda d: shelf.book_titles() == sorted(shelf.book_titles(), key=str.casefold),
+        message="ascending order was not alphabetical",
+    )
     ascending = shelf.book_titles()
     shelf.bar.set_order("desc")
     waits.wait_for(
@@ -237,60 +203,85 @@ def test_view_modes_keep_every_book(shelf: SystemDetailPage, shelf_system: dict)
     assert shelf.bar.view_mode() == start
 
 
+def test_filtering_the_shelf_by_tag(shelf: SystemDetailPage, core_book: dict) -> None:
+    """Only the core rules carry the "salvage" subject, from their sidecar file."""
+    modal = shelf.bar.open_filters()
+    modal.pick_tags("salvage")
+    modal.close()
+    shelf.wait_for_book_count(1, "the tag filter did not narrow the shelf")
+    assert shelf.book_ids() == [core_book["id"]]
+    assert shelf.section_labels() == [t("categories.core")]
+
+    shelf.bar.clear_filters()
+    waits.wait_for(shelf.driver, lambda d: len(shelf.section_labels()) > 1)
+
+
+@pytest.fixture
+def book_preset(api: ApiClient, destructive: None) -> Iterator[str]:
+    name = unique("shelf preset")
+    yield name
+    for preset in api.list_saved_filters("books"):
+        if preset["name"] == name:
+            api.delete_saved_filter(preset["id"])
+
+
+def test_a_saved_shelf_filter_is_offered_on_every_system(
+    shelf: SystemDetailPage, book_preset: str, driver: WebDriver, settings: Settings, big_system
+) -> None:
+    shelf.bar.sort_by("title")
+    shelf.bar.set_order("desc")
+    shelf.bar.open_filters().save_preset(book_preset)
+    waits.wait_for(driver, lambda d: not shelf.dialog())
+
+    other = _open(driver, settings, big_system)
+    other.bar.toggle_saved_menu()
+    waits.wait_for(driver, lambda d: book_preset in other.bar.saved_names())
+    other.bar.apply_saved(book_preset)
+    waits.wait_for(
+        driver, lambda d: (other.bar.sort_value(), other.bar.order()) == ("title", "desc")
+    )
+
+    # It is about books, so it is no use to the systems on the library page.
+    library = LibraryPage(driver, settings)
+    library.open()
+    library.wait_loaded()
+    library.bar.toggle_saved_menu()
+    waits.visible(driver, L.text("sortFilter.noSaved"))
+
+
 # --------------------------------------------------------------------------
 # Books
 # --------------------------------------------------------------------------
 
 
-def test_book_card_opens_the_reader(shelf: SystemDetailPage, shelf_system: dict) -> None:
-    book = _pdf(shelf_system["books"])
-    shelf.book_link(book["title"]).click()
-    waits.url_contains(shelf.driver, f"/library/book/{book['id']}")
+def test_book_card_opens_the_reader(shelf: SystemDetailPage, core_book: dict) -> None:
+    shelf.book_link(core_book["title"]).click()
+    waits.url_contains(shelf.driver, f"/library/book/{core_book['id']}")
 
 
-def test_archive_books_are_download_links(
-    as_admin: LoginPage,
-    driver: WebDriver,
-    settings: Settings,
-    api: ApiClient,
-    all_systems: list[dict],
-) -> None:
-    for system in all_systems:
-        if system.get("container_kind") and not system.get("is_system_agnostic"):
-            continue
-        archive = next(
-            (b for b in _books(api, system["id"]) if b.get("mime_type") in ("application/zip",)),
-            None,
-        )
-        if archive:
-            break
-    else:
-        pytest.skip("library has no archive indexed as a book")
-
-    page = _open(driver, settings, system)
-    page.set_grouped(False)
-    link = page.book_link(archive["title"])
+def test_archive_books_are_download_links(shelf: SystemDetailPage, shelf_system: dict) -> None:
+    archive = _book(shelf_system, "Handout Pack")
+    shelf.set_grouped(False)
+    link = shelf.book_link(archive["title"])
     assert link.get_attribute("download") is not None
     assert link.get_attribute("href").split("?")[0].endswith(f"/books/{archive['id']}/file")
 
 
-def test_book_details_dialog(shelf: SystemDetailPage, shelf_system: dict) -> None:
-    book = _pdf(shelf_system["books"])
+def test_book_details_dialog(shelf: SystemDetailPage, core_book: dict) -> None:
     shelf.set_grouped(False)
-    card = shelf.book_card(book["title"])
-    card.find_element(*SystemDetailPage.DETAILS).click()
-    dialog = waits.wait_for(shelf.driver, lambda d: shelf.dialog())
-    assert book["title"] in waits.safe_text(dialog)
+    shelf.details_button(core_book["title"]).click()
+    dialog = shelf.wait_for_dialog()
+    text = waits.safe_text(dialog)
+    # The year comes from the file's sidecar; the card does not show it.
+    assert core_book["title"] in text and "2021" in text
     shelf.close_dialog()
 
 
-def test_book_actions_menu_in_list_view(shelf: SystemDetailPage, shelf_system: dict) -> None:
-    book = _pdf(shelf_system["books"])
+def test_book_actions_menu_in_list_view(shelf: SystemDetailPage, core_book: dict) -> None:
     shelf.set_grouped(False)
-    while shelf.bar.view_mode() != "list":
-        shelf.bar.cycle_view_mode()
+    shelf.set_view_mode("list")
 
-    items = shelf.open_actions_menu(book["title"])
+    items = shelf.open_actions_menu(core_book["title"])
     for key in ("bookActions.details", "bookActions.edit", "bookActions.download"):
         assert any(i.startswith(t(key)) for i in items), f"menu lacks {key}"
     # The menu closes on an outside click (it does not handle Escape).
@@ -299,13 +290,11 @@ def test_book_actions_menu_in_list_view(shelf: SystemDetailPage, shelf_system: d
 
 
 def test_right_click_on_a_book_opens_its_actions_menu(
-    shelf: SystemDetailPage, shelf_system: dict
+    shelf: SystemDetailPage, core_book: dict
 ) -> None:
-    book = _pdf(shelf_system["books"])
     shelf.set_grouped(False)
-    while shelf.bar.view_mode() != "list":
-        shelf.bar.cycle_view_mode()
-    ActionChains(shelf.driver).context_click(shelf.book_card(book["title"])).perform()
+    shelf.set_view_mode("list")
+    ActionChains(shelf.driver).context_click(shelf.book_card(core_book["title"])).perform()
     waits.wait_for(
         shelf.driver,
         lambda d: any(
@@ -317,19 +306,14 @@ def test_right_click_on_a_book_opens_its_actions_menu(
 
 
 def test_inline_book_editor_opens_from_the_menu(
-    shelf: SystemDetailPage, shelf_system: dict
+    shelf: SystemDetailPage, core_book: dict
 ) -> None:
-    book = _pdf(shelf_system["books"])
-    shelf.set_grouped(False)
-    while shelf.bar.view_mode() != "list":
-        shelf.bar.cycle_view_mode()
-    shelf.open_actions_menu(book["title"])
-    shelf.menu_item("bookActions.edit").click()
+    shelf.edit_book(core_book["title"])
     # The editor carries the book's current title in its title field.
     waits.wait_for(
         shelf.driver,
         lambda d: any(
-            (i.get_attribute("value") or "") == book["title"]
+            (i.get_attribute("value") or "") == core_book["title"]
             for i in d.find_elements(By.CSS_SELECTOR, "input[type='text']")
         ),
         message="inline book editor never showed the book's title",
@@ -345,30 +329,21 @@ def favorite_cleanup(api: ApiClient, destructive: None) -> Iterator[list[tuple[s
 
 
 def test_favoriting_a_book_and_filtering_to_favorites(
-    shelf: SystemDetailPage, shelf_system: dict, favorite_cleanup: list
+    shelf: SystemDetailPage, core_book: dict, favorite_cleanup: list
 ) -> None:
-    book = _pdf(shelf_system["books"])
-    favorite_cleanup.append(("book", book["id"]))
+    title = core_book["title"]
+    favorite_cleanup.append(("book", core_book["id"]))
     shelf.set_grouped(False)
-    while shelf.bar.view_mode() != "list":
-        shelf.bar.cycle_view_mode()
-
-    heart = shelf.book_card(book["title"]).find_element(
-        By.CSS_SELECTOR, f'button[aria-label="{t("common.addToFavorites")}"]'
-    )
-    heart.click()
-    waits.wait_for(
-        shelf.driver,
-        lambda d: shelf.book_card(book["title"]).find_elements(
-            By.CSS_SELECTOR, f'button[aria-label="{t("common.removeFromFavorites")}"]'
-        ),
-    )
+    shelf.set_view_mode("list")
+    assert not shelf.book_is_favorite(title)
+    shelf.book_heart(title).click()
+    waits.wait_for(shelf.driver, lambda d: shelf.book_is_favorite(title))
 
     modal = shelf.bar.open_filters()
     modal.set_toggle("sortFilter.filterFavorites", True)
     modal.close()
     shelf.wait_for_book_count(1, "favorites filter did not narrow to the one book")
-    assert shelf.book_ids() == [book["id"]]
+    assert shelf.book_ids() == [core_book["id"]]
 
 
 def test_favoriting_the_system(
@@ -379,7 +354,7 @@ def test_favoriting_the_system(
     shelf.toggle_system_favorite()
     shelf.driver.refresh()
     shelf.wait_loaded(shelf_system["name"])
-    assert shelf.system_is_favorite()
+    waits.wait_for(shelf.driver, lambda d: shelf.system_is_favorite())
     shelf.toggle_system_favorite()
     assert not shelf.system_is_favorite()
 
@@ -389,32 +364,28 @@ def test_favoriting_the_system(
 # --------------------------------------------------------------------------
 
 
-def _distinctive_word(api: ApiClient, book: dict) -> Optional[str]:
-    for page in range(1, min(book.get("page_count") or 1, 3) + 1):
-        text = (api.get(f"/books/{book['id']}/page/{page}/text") or {}).get("text") or ""
-        words = sorted(set(re.findall(r"[A-Za-z]{8,}", text)), key=len, reverse=True)
-        if words:
-            return words[0]
-    return None
-
-
 def test_search_finds_pages_inside_the_systems_books(
-    shelf: SystemDetailPage, shelf_system: dict, api: ApiClient
+    shelf: SystemDetailPage, core_book: dict
 ) -> None:
-    book = next((b for b in shelf_system["books"] if b.get("indexed")), None)
-    word = _distinctive_word(api, book) if book else None
-    if not word:
-        pytest.skip("no indexed text to search for")
-
-    shelf.search(word)
+    """ "brinewarden" is on pages of two Tidewrack books, and in Emberfall's."""
+    shelf.search("brinewarden")
     waits.wait_for(
         shelf.driver,
-        lambda d: d.find_elements(By.CSS_SELECTOR, f'a[href^="/library/book/{book["id"]}?page="]'),
+        lambda d: d.find_elements(
+            By.CSS_SELECTOR, f'a[href^="/library/book/{core_book["id"]}?page="]'
+        ),
         timeout=shelf.settings.slow_timeout,
-        message=f"no page hit in {book['title']!r} for {word!r}",
+        message="no page hit for a word the core rules use",
     )
+    assert "Emberfall" not in shelf.page_text()
     shelf.clear_search()
     waits.wait_for(shelf.driver, lambda d: shelf.sections(), message="shelves did not return")
+
+
+def test_search_finds_a_book_by_its_title_too(shelf: SystemDetailPage) -> None:
+    shelf.search("fathoms")
+    shelf.wait_for_search_text("systemDetail.matchingBooks", count=1)
+    assert "Nine Fathoms" in shelf.book_titles()
 
 
 def test_search_with_no_match_says_so(shelf: SystemDetailPage) -> None:
@@ -423,63 +394,119 @@ def test_search_with_no_match_says_so(shelf: SystemDetailPage) -> None:
 
 
 # --------------------------------------------------------------------------
-# Editing, downloading, rescanning
+# Downloading and rescanning
 # --------------------------------------------------------------------------
-
-
-@pytest.fixture
-def restore_system(api: ApiClient, shelf_system: dict, destructive: None) -> Iterator[dict]:
-    original = api.get_system(shelf_system["id"])
-    yield original
-    api.update_system(
-        shelf_system["id"],
-        license=original.get("license") or "",
-        year=original.get("year"),
-        description=original.get("description") or "",
-    )
-
-
-def test_editing_system_metadata(
-    shelf: SystemDetailPage, shelf_system: dict, restore_system: dict
-) -> None:
-    license_text = f"E2E License {uuid.uuid4().hex[:6]}"
-    description = f"Edited by the e2e suite {uuid.uuid4().hex[:6]}"
-    shelf.driver.find_element(*SystemDetailPage.EDIT).click()
-    shelf.set_field("system-license", license_text)
-    shelf.set_field("system-field-description", description)
-    shelf.save_editor()
-
-    waits.wait_for(
-        shelf.driver,
-        lambda d: license_text in shelf.page_text() and description in shelf.page_text(),
-        message="saved metadata never showed in the header",
-    )
-    shelf.driver.refresh()
-    shelf.wait_loaded(shelf_system["name"])
-    assert license_text in shelf.page_text()
 
 
 def test_download_all_opens_the_archive_dialog(shelf: SystemDetailPage) -> None:
     shelf.driver.find_element(*SystemDetailPage.DOWNLOAD_ALL).click()
-    dialog = waits.wait_for(shelf.driver, lambda d: shelf.dialog())
+    dialog = shelf.wait_for_dialog()
     # Every archive format is offered.
     for key in ("download.zip.label", "download.tarGz.label"):
         assert t(key) in waits.safe_text(dialog)
     shelf.close_dialog()
 
 
-def test_category_download_opens_the_archive_dialog(shelf: SystemDetailPage) -> None:
-    shelf.driver.find_elements(*SystemDetailPage.CATEGORY_DOWNLOAD)[0].click()
-    waits.wait_for(shelf.driver, lambda d: shelf.dialog())
+def test_category_download_is_named_after_its_shelf(
+    shelf: SystemDetailPage, shelf_system: dict
+) -> None:
+    label = t("categories.adventure")
+    shelf.click(L.aria("a11y.downloadNamed", tag="button", name=label))
+    dialog = shelf.wait_for_dialog()
+    assert label in waits.safe_text(dialog) and shelf_system["name"] in waits.safe_text(dialog)
     shelf.close_dialog()
 
 
-def test_rescan_dialog_opens_for_admins(shelf: SystemDetailPage, api: ApiClient) -> None:
-    if api.scan_status().get("running"):
-        pytest.skip("a scan is running, so rescan buttons are disabled")
-    shelf.driver.find_elements(*SystemDetailPage.RESCAN)[0].click()
-    waits.wait_for(shelf.driver, lambda d: shelf.dialog())
-    shelf.close_dialog()
+@pytest.fixture
+def unwatched(api: ApiClient, destructive: None) -> Iterator[None]:
+    """The folder watcher held off, or it could find a new file before a rescan does."""
+    before = api.get("/settings")["library_watch_enabled"]
+    api.patch("/settings", json={"library_watch_enabled": False})
+    yield
+    api.patch("/settings", json={"library_watch_enabled": before})
+
+
+def test_rescanning_one_system_leaves_the_rest_of_the_library_alone(
+    unwatched: None,
+    as_admin: LoginPage,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    managed_server: GrimoireServer,
+    destructive: None,
+) -> None:
+    name, elsewhere = unique("Rescanned"), unique("Elsewhere")
+    with temporary_system(api, managed_server, name) as system:
+        page = _open(driver, settings, system)
+        page.set_grouped(False)
+        page.wait_for_book_count(1)
+        write_books(managed_server, f"books/{name}", {"Core/Found.txt": "Found by the rescan."})
+        write_books(managed_server, f"books/{elsewhere}", {"Core/Unseen.txt": "Not scanned."})
+        try:
+            dialog = page.open_rescan()
+            assert t("rescan.modal.scopeLabel", scope=f"books/{name}") in waits.safe_text(dialog)
+            modes = {
+                r.get_attribute("value"): r.is_selected()
+                for r in dialog.find_elements(*SystemDetailPage.RESCAN_MODES)
+            }
+            assert modes == {"new": True, "missing": False, "replace": False}
+            dialog.find_element(*L.button("rescan.modal.confirm")).click()
+
+            waits.wait_for(
+                driver,
+                lambda d: d.find_elements(*SystemDetailPage.SHOW_CHANGES),
+                timeout=settings.slow_timeout,
+                message="the rescan found nothing new",
+            )
+            page.click(SystemDetailPage.SHOW_CHANGES)
+            page.wait_for_book_count(2)
+            assert "Found" in page.book_titles()
+            assert elsewhere not in {s["name"] for s in api.list_systems()}
+        finally:
+            remove_folder(api, f"books/{elsewhere}")
+
+
+# --------------------------------------------------------------------------
+# A book on another system's shelf
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def unlink_after(api: ApiClient, core_book: dict, destructive: None) -> Iterator[None]:
+    yield
+    for link in api.get(f"/books/{core_book['id']}/systems"):
+        api.delete(f"/books/{core_book['id']}/systems/{link['id']}")
+
+
+def test_showing_a_book_on_another_systems_shelf(
+    shelf: SystemDetailPage,
+    core_book: dict,
+    unlink_after: None,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+) -> None:
+    other = _system(api, "Moth & Marrow")
+    shelf.edit_book(core_book["title"])
+    links = BookLinksSection(driver)
+    assert links.linked() == []
+    links.add(other["name"])
+
+    page = _open(driver, settings, other)
+    page.set_grouped(False)
+    page.wait_for_book_count(other["book_count"] + 1)
+    card = page.book_card(core_book["title"])
+    # Marked as a visitor, and saying whose book it is.
+    badge = card.find_element(*L.title("bookLinks.linkedFrom", name="Tidewrack"))
+    assert t("bookLinks.badge") in waits.safe_text(badge)
+
+    home = _open(driver, settings, _system(api, "Tidewrack"))
+    home.edit_book(core_book["title"])
+    BookLinksSection(driver).remove(other["name"])
+    page = _open(driver, settings, other)
+    page.set_grouped(False)
+    page.wait_for_book_count(other["book_count"])
+    assert core_book["title"] not in page.book_titles()
 
 
 # --------------------------------------------------------------------------
@@ -487,23 +514,78 @@ def test_rescan_dialog_opens_for_admins(shelf: SystemDetailPage, api: ApiClient)
 # --------------------------------------------------------------------------
 
 
-def test_bulk_selecting_books(shelf: SystemDetailPage, shelf_system: dict) -> None:
-    books = shelf_system["books"][:2]
+PAIR = ("Nine Fathoms", "The Drowned Belfry")
+
+
+@pytest.fixture
+def restored_books(
+    api: ApiClient, shelf_system: dict, destructive: None
+) -> Iterator[list[dict]]:
+    """Two adventures whose year, publisher and tags are put back afterwards."""
+    books = [api.get(f"/books/{_book(shelf_system, title)['id']}") for title in PAIR]
+    try:
+        yield books
+    finally:
+        for book in books:
+            api.patch(
+                f"/books/{book['id']}",
+                json={
+                    "year": book.get("year"),
+                    "publisher": book.get("publisher") or "",
+                    "tags": book.get("tags") or [],
+                },
+            )
+
+
+def _select_pair(shelf: SystemDetailPage):
     shelf.set_grouped(False)
     bar = shelf.bar.enter_select_mode()
     bar.wait_for_count(0)
-    for book in books:
-        toggle = shelf.book_toggle(book["title"])
-        toggle.click()
-        waits.wait_for(
-            shelf.driver, lambda d, el=toggle: el.get_attribute("aria-pressed") == "true"
-        )
-    bar.wait_for_count(len(books))
+    for title in PAIR:
+        shelf.toggle_book(title)
+    bar.wait_for_count(len(PAIR))
+    return bar
 
+
+def test_bulk_tagging_books(
+    shelf: SystemDetailPage, restored_books: list[dict], api: ApiClient
+) -> None:
+    tag = f"e2ebook{uuid.uuid4().hex[:6]}"
+    bar = _select_pair(shelf)
+    try:
+        bar.add_tags(tag)
+        bar.done()
+        for title in PAIR:
+            waits.wait_for(
+                shelf.driver,
+                lambda d, name=title: tag in waits.safe_text(shelf.book_card(name)).casefold(),
+                message=f"the tag never showed on {title}",
+            )
+    finally:
+        api.delete_tag(tag)
+
+
+def test_bulk_editing_books(
+    shelf: SystemDetailPage, restored_books: list[dict], api: ApiClient
+) -> None:
+    bar = _select_pair(shelf)
     bar.open_bulk_edit()
-    shelf.wait_for_dialog_titled("bulkEdit.title", count=len(books))
-    shelf.close_dialog()
-    bar.done()
+    dialog = BookBulkEditDialog(shelf.driver)
+    dialog.set_field("publisher", "E2E Press")
+    dialog.apply_to_all(2, "bookEditor.publisherLabel")
+    dialog.next()
+    assert dialog.field_value("publisher") == "E2E Press"
+    dialog.set_field("year", "1999")
+    dialog.save()
+
+    saved = [api.get(f"/books/{b['id']}") for b in restored_books]
+    assert [b["publisher"] for b in saved] == ["E2E Press"] * 2
+    assert sorted(b["year"] == 1999 for b in saved) == [False, True]
+
+
+# --------------------------------------------------------------------------
+# Who may do what
+# --------------------------------------------------------------------------
 
 
 def test_player_sees_no_editing_controls(
@@ -514,5 +596,54 @@ def test_player_sees_no_editing_controls(
     assert not page.has(SystemDetailPage.EDIT)
     assert not page.has(SystemDetailPage.RESCAN)
     assert not page.bar.has_select_mode()
-    # Reading and downloading stay available to everyone.
+    # Reading, downloading and pinning stay available to everyone.
     assert page.has(SystemDetailPage.DOWNLOAD_ALL)
+    assert page.pin_button(shelf_system["name"])
+
+
+def test_a_gm_edits_and_selects(
+    driver: WebDriver, settings: Settings, temp_gm: dict, as_user, shelf_system: dict
+) -> None:
+    as_user(temp_gm["username"], temp_gm["password"])
+    page = _open(driver, settings, shelf_system)
+    assert page.has(SystemDetailPage.EDIT)
+    assert page.bar.has_select_mode()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TimeoutException,
+    reason="A GM is shown Rescan on a system's page (isEditor in SystemDetailView.tsx), but"
+    " POST /rescan is for admins (routers/library/core.py) and RescanButton.tsx swallows the"
+    " 403, so choosing it does nothing and says nothing. If the button goes away for GMs,"
+    " assert that instead.",
+)
+def test_a_gm_can_rescan_a_system(
+    unwatched: None,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    managed_server: GrimoireServer,
+    temp_gm: dict,
+    as_user,
+    destructive: None,
+) -> None:
+    name = unique("GM rescan")
+    with temporary_system(api, managed_server, name) as system:
+        as_user(temp_gm["username"], temp_gm["password"])
+        page = _open(driver, settings, system)
+        write_books(managed_server, f"books/{name}", {"Core/Found.txt": "Found by the rescan."})
+        dialog = page.open_rescan()
+        dialog.find_element(*L.button("rescan.modal.confirm")).click()
+        waits.wait_for(
+            driver,
+            lambda d: d.find_elements(*SystemDetailPage.SHOW_CHANGES),
+            message="the rescan found nothing new",
+        )
+
+
+def test_a_system_that_is_not_there(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings
+) -> None:
+    SystemDetailPage(driver, settings).open_system(str(uuid.uuid4()))
+    waits.visible(driver, L.text("common.notFound", tag="p"))

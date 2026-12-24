@@ -82,6 +82,21 @@ class BasePage:
     def wait_for_app_shell(self, timeout: Optional[int] = None) -> WebElement:
         return waits.visible(self.driver, self.NAV, timeout)
 
+    def wait_for_fade_in(self) -> None:
+        """Wait until what just appeared has finished fading in.
+
+        Selenium reads the text of something still transparent as empty, so a
+        page or dialog read too soon looks as if part of it were missing.
+        """
+        waits.wait_for(
+            self.driver,
+            lambda d: d.execute_script(
+                "return document.getAnimations().every(a => a.playState !== 'running'"
+                " || a.effect.getTiming().iterations === Infinity)"
+            ),
+            message="the page never finished fading in",
+        )
+
     @staticmethod
     def nav_locator(route: str) -> waits.Locator:
         return (By.CSS_SELECTOR, f'nav[aria-label="Main navigation"] a[href="{route}"]')

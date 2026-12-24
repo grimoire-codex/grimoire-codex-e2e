@@ -2,18 +2,25 @@
 
 Covers the empty and no-result states, typing a query (debounce, `?q=` in
 the URL, the results header), deep links, book page hits grouped per book
-and their reader links, media results linking to their detail pages, the
-per-system filter, sorting, and the syntax help popover. `/api/search` is the
-oracle for what a query should find.
+and their reader links, books found by title, media results linking to their
+detail pages, one query reaching the library and the armory alike, the
+per-system filter, sorting, folding sections, field searches and the syntax
+help, common words, and explicit and restricted books staying out of the
+results of people who may not see them. Compendium entries among the results
+are covered with the compendium (test_compendium.py).
 
-Records an app bug: the results count leaves model matches out, so a query
-that matches only models says "No results" above the models it found.
+`/api/search` is the oracle for what a query should find. The words searched
+for ("brinewarden", "gearmarshal", …) are planted in the mock library.
+
+Records two app bugs: the results count leaves model matches out, so a query
+that matches only models says "No results" under the models it found; and the
+books of a system marked explicit are still found by an account that may not
+see explicit content.
 """
 from __future__ import annotations
 
-import re
 import uuid
-from typing import Optional
+from typing import Iterator
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -26,6 +33,9 @@ from grimoire_e2e.pages import LoginPage
 from grimoire_e2e.pages.search import SearchPage
 
 pytestmark = pytest.mark.search
+
+#: On pages of two Tidewrack books and of both Emberfall editions.
+PAGE_WORD = "brinewarden"
 
 
 @pytest.fixture
@@ -40,61 +50,34 @@ def _api(api: ApiClient, query: str) -> dict:
     return api.get("/search", params={"q": query})
 
 
-def _expected_count(result: dict) -> int:
-    """Every hit the API returned, across all sections."""
-    return sum(
-        len(result.get(k) or [])
-        for k in ("results", "book_matches", "maps", "tokens", "audio", "models")
-    )
-
-
-def _page_word(api: ApiClient) -> Optional[tuple[str, dict]]:
-    """A distinctive word from an indexed PDF's text, with the book it's in."""
-    books = [
-        b
-        for b in api.list_books(limit=500)
-        if b.get("indexed") and b.get("mime_type") == "application/pdf"
-    ]
-    for book in books[:30]:
-        text = (api.get(f"/books/{book['id']}/page/2/text") or {}).get("text") or ""
-        for word in sorted(set(re.findall(r"[A-Za-z]{10,}", text)), key=len, reverse=True):
-            hits = _api(api, word)
-            if 1 <= len(hits.get("results") or []) <= 5:
-                return word, book
-    return None
-
-
-def _expand_section(page: SearchPage, key: str) -> None:
-    header = waits.wait_for(page.driver, lambda d: page.section_header(key))
-    prefix = {"books": "/library/book/", "maps": "/maps/", "tokens": "/tokens/",
-              "audio": "/audio/", "models": "/models/"}[key]
-    if not page.links_to(prefix):
-        header.click()
-        waits.wait_for(page.driver, lambda d: page.links_to(prefix))
-
-
 # --------------------------------------------------------------------------
 # States
 # --------------------------------------------------------------------------
 
 
-def test_empty_page_explains_what_to_search(search: SearchPage) -> None:
-    assert t("search.emptyHint") in search.main_text()
-
-
 def test_one_character_does_not_search(search: SearchPage) -> None:
+    assert t("search.emptyHint") in search.main_text()
     search.type_query("d")
+    waits.wait_for(search.driver, lambda d: "q=d" in d.current_url)
     assert search.results_header() is None
     assert t("search.emptyHint") in search.main_text()
 
 
 def test_a_query_with_no_matches_says_so(search: SearchPage) -> None:
-    search.type_query(f"zzqx{uuid.uuid4().hex[:8]}")
-    waits.wait_for(
-        search.driver,
-        lambda d: t("search.noResults") in search.main_text(),
-        timeout=search.settings.slow_timeout,
-    )
+    query = f"zzqx{uuid.uuid4().hex[:8]}"
+    search.search_for(query)
+    assert search.result_count() == 0
+    assert t("search.noResults") in search.main_text()
+    assert search.sections_shown() == []
+
+
+def test_common_words_are_only_matched_in_titles(search: SearchPage) -> None:
+    search.search_for("the")
+    assert t("search.commonWords") in search.main_text()
+    search.set_expanded("books")
+    # Titles with the word in them, and no list of every page in the library.
+    assert "The Drowned Belfry" in search.main_text()
+    assert search.book_groups() == []
 
 
 # --------------------------------------------------------------------------
@@ -105,102 +88,159 @@ def test_a_query_with_no_matches_says_so(search: SearchPage) -> None:
 def test_typing_searches_and_mirrors_the_query_into_the_url(
     search: SearchPage, api: ApiClient
 ) -> None:
-    query = "dungeon"
-    search.type_query(query)
-    search.wait_for_results()
-    assert f"q={query}" in search.driver.current_url
-    assert search.results_header() == t(
-        "search.results", count=search.result_count(), query=query
-    )
+    search.search_for(PAGE_WORD)
+    assert f"q={PAGE_WORD}" in search.driver.current_url
+    total = _api(api, PAGE_WORD)["total"]
+    assert search.results_header() == t("search.results", count=total, query=PAGE_WORD)
 
 
 def test_a_deep_link_runs_the_search_on_load(
     as_admin: LoginPage, driver: WebDriver, settings: Settings
 ) -> None:
-    page = SearchPage(driver, settings).open_query("dungeon")
+    page = SearchPage(driver, settings).open_query(PAGE_WORD)
     page.wait_ready()
-    assert page.query_value() == "dungeon"
+    assert page.query_value() == PAGE_WORD
     page.wait_for_results()
+    assert page.result_count()
 
 
 def test_page_hits_are_grouped_per_book_and_open_the_reader(
     search: SearchPage, api: ApiClient
 ) -> None:
-    found = _page_word(api)
-    if not found:
-        pytest.skip("no indexed word with a handful of hits")
-    word, _ = found
-    hits = _api(api, word)["results"]
-    hit = hits[0]
+    hits = _api(api, PAGE_WORD)["results"]
+    hit = next(h for h in hits if h["title"] == "Tidewrack Core Rules")
+    search.search_for(PAGE_WORD)
+    search.set_expanded("books")
+    assert set(search.book_groups()) == {h["title"] for h in hits}
+    assert search.section_count("books") == len({h["id"] for h in hits})
 
-    search.type_query(word)
-    search.wait_for_results()
-    _expand_section(search, "books")
     search.expand_book(hit["title"])
     link = f'/library/book/{hit["id"]}?page={hit["page_number"]}'
-    waits.wait_for(search.driver, lambda d: d.find_elements(By.CSS_SELECTOR, f'a[href="{link}"]'))
-    search.driver.find_element(By.CSS_SELECTOR, f'a[href="{link}"]').click()
+    waits.clickable(search.driver, (By.CSS_SELECTOR, f'a[href="{link}"]')).click()
     waits.url_contains(search.driver, link)
 
-
-def test_map_results_link_to_the_map(search: SearchPage, api: ApiClient) -> None:
-    maps = api.get("/maps", params={"limit": 500})["maps"]
-    if not maps:
-        pytest.skip("no maps")
-    query = maps[0]["filename"].rsplit(".", 1)[0]
-    expected = {m["id"] for m in _api(api, query).get("maps") or []}
-    if not expected:
-        pytest.skip("map filenames are not searchable here")
-
-    search.type_query(query)
+    # Back from the reader, the search is as it was left.
+    search.driver.back()
+    search.wait_ready()
     search.wait_for_results()
-    _expand_section(search, "maps")
-    shown = {href.rstrip("/").rsplit("/", 1)[-1] for href in search.links_to("/maps/")}
-    assert expected <= shown
-    assert search.section_count("maps") == len(expected)
+    assert search.query_value() == PAGE_WORD
+
+
+def test_a_book_is_found_by_its_title(search: SearchPage, api: ApiClient) -> None:
+    search.search_for("moth handout")
+    match = _api(api, "moth handout")["book_matches"][0]
+    search.set_expanded("books")
+    # An image has no pages of text: the book itself is what matched.
+    assert search.section_ids("books") == [match["id"]]
+    # The badge is uppercased by CSS, and .text reports rendered text.
+    assert t("search.titleMatch").upper() in search.main_text().splitlines()
+
+
+@pytest.mark.parametrize(
+    "section, query", [("maps", "salt"), ("tokens", "eel knight"), ("audio", "low tide")]
+)
+def test_media_results_link_to_their_pages(
+    search: SearchPage, api: ApiClient, section: str, query: str
+) -> None:
+    expected = {item["id"] for item in _api(api, query)[section]}
+    assert expected, f"the mock library has no {section} for {query!r}"
+    search.search_for(query)
+    search.set_expanded(section)
+    assert set(search.section_ids(section)) == expected
+    assert search.section_count(section) == len(expected)
+
+    target = search.links_to(f"/{section}/")[0]
+    search.driver.find_element(
+        By.CSS_SELECTOR, f'main a[href="{target.removeprefix(search.settings.base_url)}"]'
+    ).click()
+    waits.url_contains(search.driver, f"/{section}/")
+
+
+def test_one_search_reaches_the_armory_too(search: SearchPage, api: ApiClient) -> None:
+    """ "gearmarshal" is only in the rules of a wargame."""
+    hits = _api(api, "gearmarshal")["results"]
+    search.search_for("gearmarshal")
+    search.set_expanded("books")
+    assert search.book_groups() == ["Iron Meridian Core Rules"]
+    search.expand_book("Iron Meridian Core Rules")
+    assert search.section_ids("books") == [hits[0]["id"]]
+
+
+# --------------------------------------------------------------------------
+# Narrowing and ordering
+# --------------------------------------------------------------------------
 
 
 def test_the_system_filter_narrows_page_hits(search: SearchPage, api: ApiClient) -> None:
-    query = "dungeon"
-    result = _api(api, query)
-    systems = {r["game_system_id"] for r in result.get("results") or []}
-    if len(systems) < 2:
-        pytest.skip("query does not span two systems")
-    chosen = sorted(systems)[0]
-    expected = {r["id"] for r in result["results"] if r["game_system_id"] == chosen}
+    results = _api(api, PAGE_WORD)["results"]
+    chosen = next(r for r in results if r["title"] == "Tidewrack Core Rules")["game_system_id"]
+    mine = [r for r in results if r["game_system_id"] == chosen]
 
-    search.type_query(query)
-    search.wait_for_results()
-    before = search.result_count()
+    search.search_for(PAGE_WORD)
+    search.set_expanded("books")
     search.filter_system(chosen)
-    waits.wait_for(search.driver, lambda d: search.result_count() < before)
-    _expand_section(search, "books")
-    groups = search.driver.find_elements(
-        By.CSS_SELECTOR, f'main button[aria-label^="{t("search.expandBook", title="")}"],'
-        f' main button[aria-label^="{t("search.collapseBook", title="")}"]'
-    )
-    assert len(groups) == len(expected)
+    waits.wait_for(search.driver, lambda d: search.result_count() == len(mine))
+    assert set(search.book_groups()) == {r["title"] for r in mine}
+
+    search.filter_system("")
+    waits.wait_for(search.driver, lambda d: search.result_count() == len(results))
 
 
-def test_sorting_book_groups_by_title(search: SearchPage, api: ApiClient) -> None:
-    search.type_query("dungeon")
-    search.wait_for_results()
-    _expand_section(search, "books")
+def test_sorting_book_groups_by_title(search: SearchPage) -> None:
+    search.search_for(PAGE_WORD)
+    search.set_expanded("books")
+    by_relevance = search.book_groups()
+    by_title = sorted(by_relevance, key=str.casefold)
+    assert by_relevance != by_title, "the two orders are the same, so this shows nothing"
     search.sort_by("title")
-    prefixes = (t("search.expandBook", title=""), t("search.collapseBook", title=""))
+    waits.wait_for(search.driver, lambda d: search.book_groups() == by_title)
+    search.sort_by("relevance")
+    waits.wait_for(search.driver, lambda d: search.book_groups() == by_relevance)
 
-    def titles() -> list[str]:
-        out = []
-        for b in search.driver.find_elements(By.CSS_SELECTOR, "main button[aria-label]"):
-            label = b.get_attribute("aria-label") or ""
-            for prefix in prefixes:
-                if label.startswith(prefix):
-                    out.append(label[len(prefix):])
-        return out
 
-    waits.wait_for(search.driver, lambda d: len(titles()) >= 2)
-    names = titles()
-    assert names == sorted(names, key=str.casefold) or names == sorted(names)
+def test_a_section_folds_and_unfolds(search: SearchPage) -> None:
+    search.search_for("eel knight")
+    search.set_expanded("tokens", False)
+    assert search.section_ids("tokens") == []
+    search.set_expanded("tokens", True)
+    assert len(search.section_ids("tokens")) == 1
+
+
+# --------------------------------------------------------------------------
+# Searching one field
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "query, titles",
+    [
+        ("title:fathoms", ["Nine Fathoms"]),
+        ("year:2020-2022", ["Tidewrack Core Rules"]),
+        ("tag:salvage", ["Tidewrack Core Rules"]),
+        ('author:"Odalys Finch"', ["Tidewrack Core Rules"]),
+        (
+            "system:tidewrack category:core",
+            ["Diver's Handbook", "Tidewrack Core Rules"],
+        ),
+    ],
+)
+def test_a_field_search_looks_in_just_that_field(
+    search: SearchPage, api: ApiClient, query: str, titles: list[str]
+) -> None:
+    ids = {b["title"]: b["id"] for b in api.list_books(limit=500)}
+    search.search_for(query)
+    search.set_expanded("books")
+    # Books only, and no pages that merely mention the word.
+    assert search.sections_shown() == ["books"]
+    assert set(search.section_ids("books")) == {ids[title] for title in titles}
+    assert search.book_groups() == []
+
+
+def test_a_text_search_leaves_titles_out(search: SearchPage) -> None:
+    search.search_for("text:fathoms")
+    search.set_expanded("books")
+    assert search.book_groups() == ["Nine Fathoms"]
+    assert t("search.titleMatch").upper() not in search.main_text().splitlines()
 
 
 def test_help_examples_fill_the_box_and_search(search: SearchPage) -> None:
@@ -210,29 +250,98 @@ def test_help_examples_fill_the_box_and_search(search: SearchPage) -> None:
     example.click()
     waits.gone(search.driver, SearchPage.HELP_DIALOG)
     assert search.query_value() == text
+    search.wait_for_results()
+
+
+# --------------------------------------------------------------------------
+# What stays out
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def explicit_free_player(
+    driver: WebDriver, settings: Settings, api: ApiClient, temp_user: dict, as_user
+) -> SearchPage:
+    """The search page of an account that may not see explicit content."""
+    api.patch(f"/users/{temp_user['id']}", json={"allow_explicit": False})
+    as_user(temp_user["username"], temp_user["password"], landing="/search")
+    page = SearchPage(driver, settings)
+    page.wait_ready()
+    return page
+
+
+@pytest.fixture
+def explicit_book(api: ApiClient, destructive: None) -> Iterator[dict]:
+    book = next(b for b in api.list_books(limit=500) if b["title"] == "Nine Fathoms")
+    api.patch(f"/books/{book['id']}", json={"is_explicit": True})
+    yield book
+    api.patch(f"/books/{book['id']}", json={"is_explicit": False})
+
+
+def test_an_explicit_book_stays_out_of_a_restricted_accounts_results(
+    explicit_book: dict, explicit_free_player: SearchPage
+) -> None:
+    explicit_free_player.search_for("fathoms")
+    assert explicit_free_player.result_count() == 0
 
 
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "App bug: SearchView's totalFiltered sums book, map, token and audio hits but "
-        "not models, so the results header undercounts and a models-only query shows "
-        "'No results' above the models it found."
+        "App bug: a folder marked .nsfw is documented to mark all its content explicit "
+        "(docs/library-structure.md), but the scan only flags the system. Its books are "
+        "still found, listed and readable by an account with explicit content off."
     ),
 )
-def test_model_matches_count_toward_the_results(search: SearchPage, api: ApiClient) -> None:
-    models = api.get("/models", params={"limit": 500})["models"]
-    query = next(
-        (
-            word
-            for m in models
-            for word in re.findall(r"[A-Za-z]{6,}", m["filename"])
-            if (r := _api(api, word)) and r.get("models") and _expected_count(r) == len(r["models"])
-        ),
-        None,
-    )
-    if query is None:
-        pytest.skip("no query matches only models")
-    search.type_query(query)
+def test_books_of_an_explicit_system_stay_out_of_a_restricted_accounts_results(
+    explicit_free_player: SearchPage,
+) -> None:
+    explicit_free_player.search_for("velvet")
+    assert explicit_free_player.result_count() == 0
+
+
+@pytest.fixture
+def gm_only_system(api: ApiClient, destructive: None) -> Iterator[dict]:
+    system = next(s for s in api.list_systems() if s["name"] == "Tidewrack")
+    api.update_system(system["id"], access_level="gm")
+    yield system
+    api.update_system(system["id"], access_level=None)
+
+
+def test_books_of_a_restricted_system_are_not_found_by_a_player(
+    gm_only_system: dict, driver: WebDriver, settings: Settings, temp_user: dict, as_user
+) -> None:
+    as_user(temp_user["username"], temp_user["password"], landing="/search")
+    page = SearchPage(driver, settings)
+    page.wait_ready()
+    page.search_for(PAGE_WORD)
+    page.set_expanded("books")
+    assert set(page.book_groups()) == {"Emberfall 1st Edition", "Emberfall 2nd Edition"}
+
+
+# --------------------------------------------------------------------------
+# Models
+# --------------------------------------------------------------------------
+
+
+def test_model_results_link_to_the_model(search: SearchPage, api: ApiClient) -> None:
+    expected = [m["id"] for m in _api(api, "crab trap")["models"]]
+    assert len(expected) == 1
+    search.type_query("crab trap")
+    search.set_expanded("models")
+    assert search.section_ids("models") == expected
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "App bug: SearchView's totalFiltered sums compendium, book, map, token and audio "
+        "hits but not models, so the results header undercounts and a models-only query "
+        "shows 'No results' under the models it found."
+    ),
+)
+def test_model_matches_count_toward_the_results(search: SearchPage) -> None:
+    search.type_query("crab trap")
     waits.wait_for(search.driver, lambda d: search.section_header("models"))
     assert t("search.noResults") not in search.main_text()
+    assert search.result_count() == 1

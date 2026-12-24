@@ -1,4 +1,4 @@
-"""A game system's page (/library/system/:id).
+"""A game system's page (/library/system/:id, or /armory/system/:id for a wargame).
 
 Three shapes share the route: an ordinary system (category shelves of books),
 a container (a grid of child systems), and the system-agnostic collection
@@ -17,38 +17,45 @@ from .. import waits
 from ..i18n import t
 from .base import BasePage
 from .components import BulkBar, SortFilterBar
-from .library import SPINNER
+from .library import _CARDS_JS, SPINNER
 
+_BOOK_ID = re.compile(r"/books?/([^/?]+)")
 _COUNT = re.compile(r"\((\d+)\)\s*$")
 
 
 class SystemDetailPage(BasePage):
-    # An ordinary system's name is an h2; a container's is an h1.
-    HEADING = (By.CSS_SELECTOR, "main h1, main h2")
+    HEADING = (By.CSS_SELECTOR, "main h1")
     SEARCH = (By.ID, "system-detail-search")
     SEARCH_CLEAR = (By.XPATH, "//input[@id='system-detail-search']/following-sibling::button")
     GROUP_TOGGLE = (By.ID, "category-group-toggle")
-    BOOK_LINKS = (By.CSS_SELECTOR, 'a[href^="/library/book/"][aria-label]')
-    BOOK_TOGGLES = (By.CSS_SELECTOR, '[role="button"][aria-pressed]')
-    CHILD_SYSTEMS = (By.CSS_SELECTOR, 'a[href^="/library/system/"]')
+    #: A book opens in the reader, or downloads when there is nothing to read.
+    BOOK_LINKS = (
+        By.CSS_SELECTOR,
+        'main a[href^="/library/book/"][aria-label], main a[download][href*="/books/"][aria-label]',
+    )
     BTN_ROW = (By.CSS_SELECTOR, ".system-btn-row")
     EDIT = L.button("common.edit")
     DONE_EDITING = L.button("systemDetail.done")
     DOWNLOAD_ALL = L.title("systemDetail.downloadAllTitle", tag="button")
     CATEGORY_DOWNLOAD = L.title("systemDetail.download", tag="button")
     RESCAN = L.aria("rescan.button.title", tag="button")
+    #: Over the books a collection keeps for all of its systems.
+    SHARED_BOOKS = (By.ID, "container-books-heading")
+    PAGE_HITS = (By.CSS_SELECTOR, 'main a[href^="/library/book/"][href*="?page="]')
+    #: Which kind of rescan to run, in the dialog the rescan button opens.
+    RESCAN_MODES = (By.CSS_SELECTOR, 'input[name="rescan-mode"]')
+    CHANGED_NOTICE = L.text("library.changed.message", tag="*")
+    SHOW_CHANGES = L.button("library.changed.show")
     COLLAPSE_ALL = L.button("common.collapseAll")
     EXPAND_ALL = L.button("common.expandAll")
-    DETAILS = L.aria("bookActions.details", tag="button")
-    ACTIONS_MENU = L.aria("bookActions.menu", tag="button")
     MENU_ITEMS = (By.CSS_SELECTOR, '[role="menu"] [role="menuitem"]')
 
     def __init__(self, driver, settings=None) -> None:
         super().__init__(driver, settings)
         self.bar = SortFilterBar(driver)
 
-    def open_system(self, system_id: str) -> "SystemDetailPage":
-        self.driver.get(self.settings.url(f"/library/system/{system_id}"))
+    def open_system(self, system_id: str, base: str = "/library") -> "SystemDetailPage":
+        self.driver.get(self.settings.url(f"{base}/system/{system_id}"))
         return self
 
     def wait_loaded(self, name: str) -> None:
@@ -60,6 +67,7 @@ class SystemDetailPage(BasePage):
             timeout=self.settings.slow_timeout,
             message=f"system page for {name!r} never finished loading",
         )
+        self.wait_for_fade_in()
 
     def heading(self) -> str:
         return " ".join(waits.safe_text(h) for h in self.driver.find_elements(*self.HEADING))
@@ -70,20 +78,26 @@ class SystemDetailPage(BasePage):
     # -- navigation -----------------------------------------------------------
 
     def back_button(self, key: str, **values) -> WebElement:
-        return waits.clickable(self.driver, L.button(key, **values))
+        """The way back out: a link on a system, a button on a container."""
+        label = L.xpath_string(t(key, **values))
+        return waits.clickable(
+            self.driver,
+            (By.XPATH, f"//main//*[self::a or self::button][normalize-space(.)={label}]"),
+        )
 
-    def child_system_ids(self) -> list[str]:
-        return [
-            (a.get_attribute("href") or "").rsplit("/", 1)[-1]
-            for a in self.driver.find_elements(*self.CHILD_SYSTEMS)
-        ]
+    def child_cards(self, base: str = "/library") -> list[dict]:
+        """A container's systems in display order, as `{id, name, label}`."""
+        return self.driver.execute_script(_CARDS_JS, base)
+
+    def child_system_ids(self, base: str = "/library") -> list[str]:
+        return [c["id"] for c in self.child_cards(base)]
 
     # -- books --------------------------------------------------------------
 
     def book_ids(self) -> list[str]:
-        """Books on screen, in order, from their reader links."""
+        """Books on screen, in order, from their links."""
         return [
-            (a.get_attribute("href") or "").split("?")[0].rsplit("/", 1)[-1]
+            _BOOK_ID.search(a.get_attribute("href") or "").group(1)
             for a in self.driver.find_elements(*self.BOOK_LINKS)
         ]
 
@@ -139,20 +153,14 @@ class SystemDetailPage(BasePage):
             waits.wait_for(self.driver, lambda d: self.is_grouped() == grouped)
 
     def sections(self) -> list[WebElement]:
-        """Top-level category headers.
+        """Category headers, each "<icon> Label (count)".
 
-        Category and subfolder headers are both "<icon> Label (count)" buttons
-        with aria-expanded and no other handle. A category's header is the one
-        not nested inside any other section, so that is how they are told apart.
+        A category is an h2; the folders inside one are not headings.
         """
-        return self.driver.execute_script(
-            """
-            const heads = [...document.querySelectorAll('main button[aria-expanded]')]
-              .filter(b => /\\(\\d+\\)\\s*$/.test(b.textContent));
-            const roots = heads.map(b => b.parentElement.parentElement);
-            return heads.filter((b, i) => !roots.some((r, j) => j !== i && r.contains(b)));
-            """
-        )
+        return self.driver.find_elements(By.CSS_SELECTOR, "main h2 > button[aria-expanded]")
+
+    def section_labels(self) -> list[str]:
+        return [_COUNT.sub("", waits.safe_text(h)).strip() for h in self.sections()]
 
     def section_counts(self) -> dict[str, int]:
         """Category label -> the count shown beside it."""
@@ -163,6 +171,21 @@ class SystemDetailPage(BasePage):
             if match:
                 out[_COUNT.sub("", text).strip()] = int(match.group(1))
         return out
+
+    @staticmethod
+    def folder_locator(name: str) -> waits.Locator:
+        """The header of a folder inside a category; its heading is an h3 or deeper."""
+        starts = " or ".join(
+            f"starts-with(normalize-space(.), {L.xpath_string(f'{name}{gap}(')})"
+            for gap in ("", " ")
+        )
+        return (
+            By.XPATH,
+            f"//main//*[self::h3 or self::h4 or self::h5]/button[@aria-expanded][{starts}]",
+        )
+
+    def folder(self, name: str) -> WebElement:
+        return waits.visible(self.driver, self.folder_locator(name))
 
     def section(self, label: str) -> WebElement:
         return next(h for h in self.sections() if waits.safe_text(h).startswith(label))
@@ -177,6 +200,10 @@ class SystemDetailPage(BasePage):
         box = waits.visible(self.driver, self.SEARCH)
         box.clear()
         box.send_keys(query)
+
+    def page_hits(self) -> list[WebElement]:
+        """Links to the pages a search inside the system found."""
+        return self.driver.find_elements(*self.PAGE_HITS)
 
     def wait_for_search_text(self, key: str, **values) -> None:
         expected = t(key, **values)
@@ -197,7 +224,7 @@ class SystemDetailPage(BasePage):
 
     def system_favorite(self) -> WebElement:
         row = waits.visible(self.driver, self.BTN_ROW)
-        return row.find_element(By.CSS_SELECTOR, "button[aria-label]")
+        return row.find_element(By.CSS_SELECTOR, "button.reveal-on-focus")
 
     def system_is_favorite(self) -> bool:
         return self.system_favorite().get_attribute("aria-label") == t("common.removeFromFavorites")
@@ -218,12 +245,48 @@ class SystemDetailPage(BasePage):
     def save_editor(self) -> None:
         waits.clickable(self.driver, L.button("systemEditor.saveChanges")).click()
 
+    # -- pins and rescans ------------------------------------------------------
+
+    def pin_button(self, name: str) -> WebElement:
+        return waits.clickable(self.driver, L.aria("pins.pin", tag="button", name=name))
+
+    def set_pinned(self, name: str, pinned: bool) -> None:
+        if (self.pin_button(name).get_attribute("aria-pressed") == "true") != pinned:
+            self.pin_button(name).click()
+        waits.wait_for(
+            self.driver,
+            lambda d: (self.pin_button(name).get_attribute("aria-pressed") == "true") == pinned,
+        )
+
+    def open_rescan(self) -> WebElement:
+        """Open the whole system's rescan dialog (the first button; the rest are per shelf)."""
+        waits.clickable(self.driver, self.RESCAN).click()
+        return self.wait_for_dialog()
+
     # -- per-book actions ------------------------------------------------------
+
+    def details_button(self, title: str) -> WebElement:
+        return self.book_card(title).find_element(
+            *L.aria("a11y.bookDetails", tag="button", title=title)
+        )
+
+    def book_heart(self, title: str) -> WebElement:
+        labels = (t("a11y.addToFavorites", name=title), t("a11y.removeFromFavorites", name=title))
+        buttons = self.book_card(title).find_elements(By.CSS_SELECTOR, "button[aria-label]")
+        return next(b for b in buttons if b.get_attribute("aria-label") in labels)
+
+    def book_is_favorite(self, title: str) -> bool:
+        label = self.book_heart(title).get_attribute("aria-label")
+        return label == t("a11y.removeFromFavorites", name=title)
+
+    def set_view_mode(self, mode: str) -> None:
+        while self.bar.view_mode() != mode:
+            self.bar.cycle_view_mode()
 
     def open_actions_menu(self, title: str) -> list[str]:
         """Open a book's ⋮ menu (list layout) and return its item labels."""
         row = self.book_card(title)
-        row.find_element(*self.ACTIONS_MENU).click()
+        row.find_element(*L.aria("a11y.bookActions", tag="button", title=title)).click()
 
         # The menu is measured while hidden, then positioned and shown; its
         # items have no rendered text until then.
@@ -239,11 +302,28 @@ class SystemDetailPage(BasePage):
         return next(i for i in items if waits.safe_text(i).startswith(expected))
 
     def book_toggle(self, title: str) -> WebElement:
-        """In select mode a book card is a toggle button named after the book."""
+        """In select mode a book is a toggle button named after it."""
         return waits.visible(
             self.driver,
-            L.aria_text(t("bookRow.openBook", title=title), tag='[role="button"]'),
+            L.aria("bulk.selectItem", tag="[aria-pressed]", name=title),
         )
+
+    def toggle_book(self, title: str) -> None:
+        toggle = self.book_toggle(title)
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", toggle)
+        before = toggle.get_attribute("aria-pressed")
+        toggle.click()
+        waits.wait_for(
+            self.driver, lambda d: self.book_toggle(title).get_attribute("aria-pressed") != before
+        )
+
+    def edit_book(self, title: str) -> None:
+        """Open a book's inline editor from its menu, in the flat list."""
+        self.set_grouped(False)
+        self.set_view_mode("list")
+        self.open_actions_menu(title)
+        self.menu_item("bookActions.edit").click()
+        waits.gone(self.driver, self.MENU_ITEMS)
 
     def bulk_bar(self) -> BulkBar:
         return BulkBar(self.driver)
@@ -251,6 +331,12 @@ class SystemDetailPage(BasePage):
     def dialog(self) -> Optional[WebElement]:
         dialogs = [d for d in self.driver.find_elements(*self.DIALOG) if d.is_displayed()]
         return dialogs[0] if dialogs else None
+
+    def wait_for_dialog(self) -> WebElement:
+        """The dialog that is opening, once it can be read."""
+        dialog = waits.wait_for(self.driver, lambda d: self.dialog())
+        self.wait_for_fade_in()
+        return dialog
 
     def close_dialog(self) -> None:
         dialog = waits.wait_for(self.driver, lambda d: self.dialog())

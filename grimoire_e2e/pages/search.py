@@ -18,7 +18,16 @@ from .. import waits
 from ..i18n import pattern, t
 from .base import BasePage
 
-SECTIONS = ("books", "maps", "tokens", "audio", "models")
+SECTIONS = ("books", "compendium", "maps", "tokens", "audio", "models")
+
+#: Where the links in each section lead.
+_LINKS = {
+    "books": "/library/book/",
+    "maps": "/maps/",
+    "tokens": "/tokens/",
+    "audio": "/audio/",
+    "models": "/models/",
+}
 
 
 class SearchPage(BasePage):
@@ -63,6 +72,17 @@ class SearchPage(BasePage):
         match = re.match(r"\d+", header or "")
         return int(match.group()) if match else None
 
+    def search_for(self, query: str) -> None:
+        """Type a query and wait for its own results, not the last query's."""
+        self.type_query(query)
+        waits.wait_for(
+            self.driver,
+            lambda d: (self.results_header() or "").endswith(f'"{query}"'),
+            timeout=self.settings.slow_timeout,
+            message=f"no results for {query!r}",
+        )
+        self.wait_for_fade_in()
+
     def wait_for_results(self) -> None:
         waits.wait_for(
             self.driver,
@@ -70,18 +90,42 @@ class SearchPage(BasePage):
             timeout=self.settings.slow_timeout,
             message="search results never arrived",
         )
+        self.wait_for_fade_in()
 
     # -- sections -------------------------------------------------------------
 
     def section_header(self, key: str) -> Optional[WebElement]:
         """A result section's toggle ("Books 12"), by section key."""
         label = t(f"search.{key}")
-        for button in self.driver.find_elements(By.CSS_SELECTOR, "main button"):
+        for button in self.driver.find_elements(By.CSS_SELECTOR, "main section > h2 > button"):
             lines = waits.safe_text(button).splitlines()
             # The headers are uppercased by CSS, and .text reports rendered text.
             if lines and lines[0].strip().casefold() == label.casefold():
                 return button
         return None
+
+    def sections_shown(self) -> list[str]:
+        return [key for key in SECTIONS if self.section_header(key) is not None]
+
+    def is_expanded(self, key: str) -> bool:
+        header = self.section_header(key)
+        return header is not None and header.get_attribute("aria-expanded") == "true"
+
+    def set_expanded(self, key: str, expanded: bool = True) -> None:
+        """Fold or unfold a section; one with many results starts folded."""
+        waits.wait_for(
+            self.driver, lambda d: self.section_header(key), message=f"no {key} section"
+        )
+        if self.is_expanded(key) != expanded:
+            self.section_header(key).click()
+        waits.wait_for(self.driver, lambda d: self.is_expanded(key) == expanded)
+
+    def section_ids(self, key: str) -> list[str]:
+        """What the links in an unfolded section lead to, in order, once each."""
+        seen: dict[str, None] = {}
+        for href in self.links_to(_LINKS[key]):
+            seen.setdefault(href.split("?")[0].rstrip("/").rsplit("/", 1)[-1])
+        return list(seen)
 
     def section_count(self, key: str) -> Optional[int]:
         header = self.section_header(key)
@@ -97,30 +141,32 @@ class SearchPage(BasePage):
             for a in self.driver.find_elements(By.CSS_SELECTOR, f'main a[href^="{prefix}"]')
         ]
 
+    def book_groups(self) -> list[str]:
+        """Titles of the books with matching pages, in order."""
+        return [
+            (span.get_attribute("textContent") or "").strip()
+            for span in self.driver.find_elements(
+                By.CSS_SELECTOR, "main h3 > button[aria-expanded] div > span:first-child"
+            )
+        ]
+
     def book_group(self, title: str) -> WebElement:
-        """A book's page-hit group toggle, collapsed or expanded."""
-        labels = {t("search.expandBook", title=title), t("search.collapseBook", title=title)}
-        return waits.wait_for(
+        """The toggle over one book's page hits: its title, system and how many."""
+        return waits.visible(
             self.driver,
-            lambda d: next(
-                (
-                    b
-                    for b in d.find_elements(By.CSS_SELECTOR, "main button[aria-label]")
-                    if b.get_attribute("aria-label") in labels
-                ),
-                None,
+            (
+                By.XPATH,
+                "//main//h3/button[@aria-expanded]"
+                f"[.//span[1][normalize-space(.)={L.xpath_string(title)}]]",
             ),
-            message=f"no result group for {title!r}",
         )
 
     def expand_book(self, title: str) -> None:
-        group = self.book_group(title)
-        if group.get_attribute("aria-label") == t("search.expandBook", title=title):
-            group.click()
+        if self.book_group(title).get_attribute("aria-expanded") != "true":
+            self.book_group(title).click()
             waits.wait_for(
                 self.driver,
-                lambda d: self.book_group(title).get_attribute("aria-label")
-                == t("search.collapseBook", title=title),
+                lambda d: self.book_group(title).get_attribute("aria-expanded") == "true",
             )
 
     # -- controls -------------------------------------------------------------

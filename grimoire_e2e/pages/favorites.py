@@ -18,6 +18,7 @@ class FavoritesPage(BasePage):
             lambda d: self.has_text(t("favorites.title")) or self.has_text(t("favorites.empty")),
             timeout=self.settings.slow_timeout,
         )
+        self.wait_for_fade_in()
 
     def section(self, title_key: str, count: int):
         """A section's header button, matched on its rendered (uppercased) title."""
@@ -28,13 +29,22 @@ class FavoritesPage(BasePage):
                 (
                     b
                     for b in d.find_elements(
-                        By.CSS_SELECTOR, "main section > button[aria-expanded]"
+                        By.CSS_SELECTOR, "main section h2 > button[aria-expanded]"
                     )
                     if waits.safe_text(b).strip().casefold() == expected
                 ),
                 None,
             ),
             message=f"no section titled {expected!r}",
+        )
+
+    def open_section(self, title_key: str, count: int) -> None:
+        """Unfold a section if it is folded (long ones start that way)."""
+        if self.section(title_key, count).get_attribute("aria-expanded") != "true":
+            self.section(title_key, count).click()
+        waits.wait_for(
+            self.driver,
+            lambda d: self.section(title_key, count).get_attribute("aria-expanded") == "true",
         )
 
     def link(self, href: str):

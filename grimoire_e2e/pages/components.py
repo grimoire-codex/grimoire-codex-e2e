@@ -66,6 +66,16 @@ class FilterModal:
         box.clear()
         box.send_keys(query)
 
+    def pick_tags(self, *names: str, group: int = 1) -> None:
+        """Tick tags, by the names shown, in one of the tag query's groups."""
+        toggle = L.aria("sortFilter.tagGroupTags", tag="button", n=group)
+        self._find(toggle).click()
+        panel = (By.CSS_SELECTOR, '[data-testid="multiselect-panel"]')
+        for name in names:
+            waits.visible(self.driver, panel).find_element(*L.aria_text(name, tag="input")).click()
+        self._find(toggle).click()
+        waits.gone(self.driver, panel)
+
     def save_preset(self, name: str, as_default: bool = False) -> None:
         box = self._find(L.aria("sortFilter.savePrompt", tag="input"))
         box.clear()
