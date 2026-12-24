@@ -30,7 +30,7 @@ from grimoire_e2e.pages.campaigns import CampaignDetailPage, accept_confirm, dis
 from grimoire_e2e.pages.gm_screen import GmScreen
 from grimoire_e2e.server import GrimoireServer
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.gm_screen]
 
 KINDS = (
     "party", "note", "counter", "clocks", "pools", "initiative", "reference", "table", "scratch",

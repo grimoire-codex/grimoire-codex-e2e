@@ -26,7 +26,7 @@ from grimoire_e2e.pages import ArmoryPage, LibraryPage, LoginPage, SystemDetailP
 from grimoire_e2e.server import GrimoireServer
 from grimoire_e2e.session import authenticate, clear_session
 
-pytestmark = pytest.mark.library
+pytestmark = [pytest.mark.library, pytest.mark.armory]
 
 
 @pytest.fixture(scope="module")

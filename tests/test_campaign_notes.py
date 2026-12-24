@@ -31,7 +31,7 @@ from grimoire_e2e.pages import LoginPage
 from grimoire_e2e.pages.campaigns import CampaignDetailPage, accept_confirm, headed_dialog
 from grimoire_e2e.pages.wiki import WikiPage
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.campaign_notes]
 
 PREFIX = "e2e campaign"
 

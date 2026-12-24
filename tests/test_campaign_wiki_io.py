@@ -28,7 +28,7 @@ from grimoire_e2e.pages.campaigns import accept_confirm
 from grimoire_e2e.pages.wiki import ImportDialog, TemplatesDialog, TrashDialog, WikiPage
 from grimoire_e2e.server import GrimoireServer
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.campaign_notes]
 
 
 @pytest.fixture

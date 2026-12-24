@@ -32,7 +32,7 @@ from grimoire_e2e.pages import LoginPage
 from grimoire_e2e.pages.campaigns import accept_confirm
 from grimoire_e2e.pages.wiki_map import MapPage
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.campaign_notes]
 
 CRYPT = "Flooded Crypt (16x12).jpg"
 

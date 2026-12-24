@@ -30,7 +30,7 @@ from grimoire_e2e.pages.campaigns import (
     accept_confirm,
 )
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.sessions]
 
 
 @pytest.fixture

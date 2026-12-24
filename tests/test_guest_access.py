@@ -28,7 +28,7 @@ from grimoire_e2e.pages import BasePage, LoginPage
 from grimoire_e2e.pages.campaigns import CampaignDetailPage, accept_confirm
 from grimoire_e2e.pages.wiki import WikiPage
 
-pytestmark = pytest.mark.auth
+pytestmark = [pytest.mark.auth, pytest.mark.campaigns]
 
 GUEST_CODE = (By.ID, "guest-code")
 SHARE_MESSAGE = L.aria("guests.shareTitle", tag="textarea")

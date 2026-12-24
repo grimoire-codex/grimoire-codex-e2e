@@ -26,7 +26,7 @@ from grimoire_e2e.pages.compendium import CompendiumPage
 from grimoire_e2e.pages.search import SearchPage
 from grimoire_e2e.pages.system_editor import SystemEditor
 
-pytestmark = pytest.mark.system
+pytestmark = [pytest.mark.system, pytest.mark.compendium]
 
 PACK, SHEET = "Tidewrack Core", "Tidewrack Diver"
 CALLINGS = ["Bellwright", "Eel Singer", "Lamp Warden"]

@@ -24,7 +24,7 @@ from grimoire_e2e.pages.campaigns import CampaignDetailPage, accept_confirm
 from grimoire_e2e.pages.game_sessions import SessionDialog, SessionsPanel
 from grimoire_e2e.pages.wiki import WikiPage
 
-pytestmark = pytest.mark.campaigns
+pytestmark = [pytest.mark.campaigns, pytest.mark.sessions]
 
 KEEP = "The Sunken Keep"
 

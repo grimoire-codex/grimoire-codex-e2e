@@ -102,6 +102,28 @@ the repo root. The real environment wins over the file.
 | `GRIMOIRE_ARTIFACT_DIR`      | `artifacts`         | Where failure screenshots land                                |
 | `GRIMOIRE_LOCALE_FILE`       | from the checkout   | Explicit path to the app's `en-US.json`                       |
 
+## What is covered
+
+`pytest -m <marker>` runs one area.
+
+| Area                          | Markers                                                           | Modules (`tests/test_…`)                                    |
+| ----------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| First run, sign-in, OIDC, MCP | `auth`                                                            | `setup`, `auth`, `oidc`, `mcp_consent`, `guest_access`      |
+| Sidebar, routing, phone       | `shell`, `mobile`, `smoke`                                        | `app_shell`, `mobile`, `smoke`                              |
+| Library and armory            | `library`, `armory`, `system`, `compendium`                       | `library`, `armory`, `system_*`, `compendium`               |
+| Finding things                | `search`, `tags`, `favorites`                                     | `search`, `tags`, `favorites`                               |
+| Books                         | `reader`, `metadata`                                              | `reader*`, `book_metadata`, `book_variants`                 |
+| Maps, tokens, audio, models   | `gallery`, `media_detail`, `vtt`, `token_editor`, `audio_player`  | `galleries`, `media_detail`, `*_editor`, `audio_player`     |
+| Campaigns                     | `campaigns`, `campaign_notes`, `sessions`, `gm_screen`            | `campaign*`, `game_sessions`, `gm_screen`                   |
+| Characters                    | `characters`                                                      | `character*`, `rulesets`                                    |
+| Wargames                      | `armies`, `leagues`                                               | `armies`, `leagues`                                         |
+| Files and sharing             | `files`, `duplicates`, `share`, `connectors`                      | `file_manager`, `duplicates`, `share_links`, `campaign_send` |
+| Settings                      | `settings`, `admin`, `addons`                                     | `settings_*`, `addons`                                      |
+
+Not covered: OCR (it is off, and the mock library has no scans), schedules
+firing at their time, and drag and drop. Tests that check a downloaded file need
+Chrome.
+
 ## When a test fails
 
 The browser is captured before it closes: a screenshot, the page source and the

@@ -20,6 +20,8 @@ from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
 from grimoire_e2e.pages import LoginPage, SettingsPage
 
+pytestmark = pytest.mark.shell
+
 STATS = (By.CSS_SELECTOR, "[role=dialog][aria-labelledby='stats-modal-title']")
 ABOUT = (By.CSS_SELECTOR, "[role=dialog][aria-labelledby='about-modal-title']")
 MAIN = (By.ID, "main-content")

@@ -29,7 +29,7 @@ from grimoire_e2e.pages import BookReaderPage, LoginPage
 from grimoire_e2e.pages.book_editor import BookFileDialogs, BookVersions, kind
 from grimoire_e2e.server import GrimoireServer
 
-pytestmark = pytest.mark.duplicates
+pytestmark = pytest.mark.metadata
 
 MAIN, PRINT, OLD = "Bell Hymnal", "Bell Hymnal Print", "Bell Hymnal Old"
 
