@@ -171,6 +171,53 @@ def test_a_long_text_document_is_read_page_by_page(
     assert not text_book.driver.find_element(*TextBookPage.NEXT).is_enabled()
 
 
+def test_a_markdown_book_is_drawn_as_markdown(text_book: TextBookPage, api: ApiClient) -> None:
+    text_book.open_book(book_named(api, "Quick Rules")["id"])
+    page = text_book.markdown()
+
+    def texts(selector: str) -> list[str]:
+        return [el.text for el in page.find_elements(By.CSS_SELECTOR, selector)]
+
+    assert texts("h1") == ["Quick Rules"]
+    assert texts("h2:not(.sr-only)") == ["Charms"]
+    assert texts("h3") == ["Dustlight"]
+    assert texts("th") == ["Charm", "Kind", "Cost"]
+    assert texts("td") == ["Dustlight", "Glow", "2", "Hushwing", "Quiet", "3"]
+    assert texts("ul > li") == ["Lights a room", "Draws smaller moths"]
+    assert texts("blockquote") == ["Never cast it near wool."]
+    # The frontmatter is set apart from the page, like a block of code.
+    assert texts("pre") == ["title: Quick Rules\ntags:\n- moths", "glow = 2d6 + nerve"]
+    # A stat block keeps one property to a line.
+    assert "Cost: 2 breath\nRange: arm's reach\nLasts: one candle" in page.text
+    for markup in ("**", "| ---", "# Quick Rules", "```", "[^1]"):
+        assert markup not in page.text
+
+
+def test_a_markdown_book_only_links_and_loads_what_it_can(
+    text_book: TextBookPage, api: ApiClient
+) -> None:
+    """A neighbouring file, a footnote's arrow and a picture lead nowhere from the reader."""
+    text_book.open_book(book_named(api, "Quick Rules")["id"])
+    page = text_book.markdown()
+    (link,) = page.find_elements(By.TAG_NAME, "a")
+    assert link.get_attribute("href") == "https://example.com/guild"
+    assert link.get_attribute("target") == "_blank"
+    assert "the errata" in page.text
+    assert not page.find_elements(By.TAG_NAME, "img")
+    assert "A moth at a lamp" in page.text
+    # HTML in the file is shown, not run.
+    assert "Snuff it<br>quickly." in page.text
+    assert "Wet fingers help." in page.text
+
+
+def test_a_plain_text_document_is_shown_as_written(
+    text_book: TextBookPage, api: ApiClient
+) -> None:
+    text_book.open_book(book_named(api, "Errata")["id"])
+    assert "# Errata" in text_book.text()
+    assert not text_book.has(TextBookPage.MARKDOWN)
+
+
 def test_a_short_text_document_has_nothing_to_turn(
     text_book: TextBookPage, api: ApiClient
 ) -> None:

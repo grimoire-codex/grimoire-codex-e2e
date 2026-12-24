@@ -76,7 +76,7 @@ def _books(root: pathlib.Path) -> None:
     # Every other readable format, in one system.
     m = b / "Moth & Marrow"
     doc.epub(m / "Core" / "Moth and Marrow.epub", "Moth and Marrow", "Ivo Szabo", "A moonwright.")
-    doc.text(m / "Core" / "Quick Rules.md", "Quick Rules", 40, "The moonwright mends the sky.")
+    doc.markdown(m / "Core" / "Quick Rules.md", "Quick Rules", "The moonwright mends the sky.", 40)
     doc.text(m / "Supplements" / "Errata.txt", "Errata", 2)
     doc.text(m / "Supplements" / "Designer Notes.rtf", "Designer Notes", 2)
     doc.comic(m / "Supplements" / "The Paper Moth.cbz", "The Paper Moth")

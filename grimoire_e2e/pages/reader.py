@@ -317,11 +317,18 @@ class BookReaderPage(BasePage):
 class TextBookPage(BookReaderPage):
     """The reader a .txt, .md or .rtf file gets: its words, not a picture of them."""
 
-    CONTENT = (By.CSS_SELECTOR, "pre[data-selectable]")
+    #: A .md file is drawn as Markdown, the others as they were written.
+    MARKDOWN = (By.CSS_SELECTOR, "div.wiki-markdown[data-selectable]")
+    PLAIN = (By.CSS_SELECTOR, "pre[data-selectable]")
+    CONTENT = (By.CSS_SELECTOR, f"{MARKDOWN[1]}, {PLAIN[1]}")
     COUNTER = (By.XPATH, "//span[contains(., ' / ') and preceding-sibling::button]")
 
     def text(self) -> str:
         return waits.visible(self.driver, self.CONTENT, self.settings.slow_timeout).text
+
+    def markdown(self) -> WebElement:
+        """The page of a .md file, drawn as Markdown."""
+        return waits.visible(self.driver, self.MARKDOWN, self.settings.slow_timeout)
 
     def counter(self) -> tuple[int, int]:
         """The page shown and how many there are."""

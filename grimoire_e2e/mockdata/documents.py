@@ -82,6 +82,30 @@ def text(path: pathlib.Path, title: str, paragraphs: int = 3, words: str = "") -
     path.write_text(body, encoding="utf-8")
 
 
+def markdown(path: pathlib.Path, title: str, words: str, paragraphs: int) -> None:
+    """A rulebook as people write them: frontmatter, a table, a stat block, links."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = [
+        f"---\ntitle: {title}\ntags:\n- moths\n---",
+        f"# {title}",
+        words,
+        "## Charms",
+        "| Charm | Kind | Cost |\n| --- | --- | ---: |\n"
+        "| Dustlight | Glow | 2 |\n| Hushwing | Quiet | 3 |",
+        "### Dustlight",
+        "**Cost:** 2 breath\n**Range:** arm's reach\n**Lasts:** one candle",
+        "- Lights a room\n- Draws *smaller* moths",
+        "> Never cast it near wool.",
+        "```\nglow = 2d6 + nerve\n```",
+        "See the [guild page](https://example.com/guild) or [the errata](Errata.txt).",
+        "![A moth at a lamp](moth.png)",
+        "Snuff it<br>quickly.[^1]",
+        "[^1]: Wet fingers help.",
+        *[_PROSE] * paragraphs,
+    ]
+    path.write_text("\n\n".join(body), encoding="utf-8")
+
+
 def epub(path: pathlib.Path, title: str, author: str, words: str = "") -> None:
     """The smallest EPUB that readers accept: two chapters and a contents page."""
     path.parent.mkdir(parents=True, exist_ok=True)
