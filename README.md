@@ -1,6 +1,6 @@
 # grimoire-codex-e2e
 
-End-to-end tests that drive a real [Grimoire](https://github.com/grimoire-codex/grimoire)
+End-to-end tests that drive a real [Grimoire](https://github.com/hunter-read/grimoire)
 through a real browser. Point them at your own checkout of the app: they start
 it, fill it with a made-up library, test every page, and clean up after
 themselves. No test server, account or internet connection is needed.
