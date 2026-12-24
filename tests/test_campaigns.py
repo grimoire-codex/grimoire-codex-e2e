@@ -1,16 +1,21 @@
 """Campaigns: the list and a campaign's page.
 
-Covers the empty list, creating a campaign through the two-step editor (and
-its name validation), the list grouping GM and personal campaigns, opening
-one, editing it, archiving it out of the list and back, inviting a player who
-then accepts from their own list, adding a library item to a campaign from
-the item's page, and deleting a campaign.
+Covers the empty list and an account kept from starting campaigns, creating
+one through the two-step editor (its name, a system and the books to start
+with, a system that is not in the library, labels, a banner, what the GM is
+called), the list grouping GM and personal campaigns and filtering by label,
+opening one, editing it, its banner, turning a personal campaign into a group
+one, archiving it out of the list and back, inviting a player who then accepts
+from their own list, what a player is not offered, characters brought to a
+campaign, adding a library item to it from the item's page, and deleting it.
+Members, resources, scheduling, sessions and notes have modules of their own.
 
 Campaigns made here carry a unique `e2e campaign …` name and are deleted
 afterwards, including ones a test created through the UI.
 """
 from __future__ import annotations
 
+import pathlib
 import uuid
 from typing import Callable, Iterator
 
@@ -21,14 +26,18 @@ from selenium.webdriver.support.ui import Select
 
 from grimoire_e2e import ApiClient, waits
 from grimoire_e2e import locators as L
+from grimoire_e2e.campaign_setup import installed_sheet, join
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
+from grimoire_e2e.mockdata import media
 from grimoire_e2e.pages import LoginPage
+from grimoire_e2e.pages.campaign_panels import ResourcePicker, ResourcesPanel
 from grimoire_e2e.pages.campaigns import (
     CampaignDetailPage,
     CampaignEditor,
     CampaignsPage,
     accept_confirm,
+    headed_dialog,
 )
 from grimoire_e2e.pages.media_detail import MediaDetailPage
 
@@ -117,6 +126,127 @@ def test_the_editor_requires_a_name(
     editor.press("campaignEditor.cancel")
 
 
+def test_an_account_can_be_kept_from_starting_campaigns(
+    temp_user: dict, api: ApiClient, as_user, driver: WebDriver, settings: Settings
+) -> None:
+    api.patch(f"/users/{temp_user['id']}", json={"campaign_access": False})
+    as_user(temp_user["username"], temp_user["password"], landing="/campaigns")
+    page = CampaignsPage(driver, settings)
+    page.wait_loaded()
+    assert page.has_text(t("campaigns.accessDisabled"))
+    assert not page.has(L.button("campaigns.newCampaign"))
+
+
+def test_a_group_campaign_with_everything_filled_in(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings, cleanup: None,
+    tmp_path: pathlib.Path,
+) -> None:
+    picture = tmp_path / "banner.jpg"
+    media.cover(picture)
+    editor = _list(driver, settings).new_campaign()
+    name = _name()
+    editor.set_name(name)
+    editor.set_system("Tidewrack")
+    editor.toggle_label("online")
+    editor.set_gm_campaign(True)
+    editor.set_gm_title("Harbour Master")
+    waits.present(driver, CampaignEditor.BANNER).send_keys(str(picture))
+    editor.press("campaignEditor.next")
+    picker = ResourcePicker(driver)
+    picker.search("Handbook")
+    picker.tick("Diver's Handbook")
+    editor.press("campaignEditor.createCampaign")
+
+    page = CampaignDetailPage(driver, settings)
+    page.wait_loaded(name)
+    text = page.main_text()
+    assert "Tidewrack" in text and "Harbour Master" in text
+    assert t("campaignLabels.online") in text
+    waits.visible(driver, BANNER)
+    panel = ResourcesPanel(driver)
+    waits.wait_for(driver, lambda d: panel.lists("Diver's Handbook"))
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="the wizard offers a system's core books only from a folder spelled exactly "
+    "`core`: ResourcePicker.tsx compares the last part of the folder's path instead of the "
+    "book's category, so `Core`, `Rulebooks` and any folder inside `core` are missed",
+)
+def test_a_systems_core_books_are_picked_to_start_with(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings, cleanup: None, api: ApiClient
+) -> None:
+    editor = _list(driver, settings).new_campaign()
+    name = _name()
+    editor.set_name(name)
+    editor.set_system("Tidewrack")
+    editor.press("campaignEditor.next")
+    waits.visible(driver, ResourcePicker(driver).folder("Tidewrack"))
+    editor.press("campaignEditor.createCampaign")
+    page = CampaignDetailPage(driver, settings)
+    page.wait_loaded(name)
+    campaign_id = page.current_path.split("/")[2]
+    names = {r["name"] for r in api.get(f"/campaigns/{campaign_id}/resources")}
+    assert {"Tidewrack Core Rules", "Diver's Handbook"} <= names
+
+
+def test_a_system_that_is_not_in_the_library(
+    make_campaign, as_admin: LoginPage, driver: WebDriver, settings: Settings
+) -> None:
+    campaign = make_campaign()
+    page = _detail(driver, settings, campaign)
+    page.action("campaignDetail.edit")
+    editor = CampaignEditor(driver)
+    editor.set_custom_system("Salt & Sorrow")
+    editor.press("campaignEditor.saveChanges")
+    waits.wait_for(driver, lambda d: "Salt & Sorrow" in page.main_text())
+    driver.refresh()
+    page.wait_loaded(campaign["name"])
+    assert "Salt & Sorrow" in page.main_text()
+
+
+def test_a_players_own_campaign_is_a_personal_one(
+    temp_user: dict, cleanup: None, as_user, driver: WebDriver, settings: Settings
+) -> None:
+    as_user(temp_user["username"], temp_user["password"], landing="/campaigns")
+    listing = CampaignsPage(driver, settings)
+    listing.wait_loaded()
+    editor = listing.new_campaign()
+    # Running a game for others is for accounts that may.
+    assert not driver.find_elements(*CampaignEditor.IS_GM)
+    name = _name()
+    editor.set_name(name)
+    editor.press("campaignEditor.next")
+    editor.press("campaignEditor.createCampaign")
+    page = CampaignDetailPage(driver, settings)
+    page.wait_loaded(name)
+    assert not page.has(L.button("campaignDetail.overview.invite"))
+
+
+def test_filtering_the_list_by_label(
+    make_campaign, as_admin: LoginPage, driver: WebDriver, settings: Settings
+) -> None:
+    marches = make_campaign(labels=["west_marches", "online"])
+    table = make_campaign(labels=["in_person"])
+    plain = make_campaign()
+    page = _list(driver, settings)
+    # Only labels some campaign carries are worth filtering by.
+    assert t("campaignLabels.west_marches") in page.label_filters()
+    assert t("campaignLabels.solo") not in page.label_filters()
+
+    page.filter_by_label("west_marches")
+    waits.wait_for(driver, lambda d: marches["id"] in page.card_ids())
+    assert not {table["id"], plain["id"]} & set(page.card_ids())
+    # Two labels ask for campaigns that have both, and none has.
+    page.filter_by_label("in_person")
+    waits.visible(driver, L.text("campaignLabels.noMatch"))
+    assert page.card_ids() == []
+    page.filter_by_label("west_marches")
+    page.filter_by_label("in_person")
+    assert {marches["id"], table["id"], plain["id"]} <= set(page.card_ids())
+
+
 def test_the_list_groups_gm_and_personal_campaigns(
     make_campaign, as_admin: LoginPage, driver: WebDriver, settings: Settings
 ) -> None:
@@ -145,6 +275,122 @@ def test_editing_a_campaign(
     editor.set_name(renamed)
     editor.press("campaignEditor.saveChanges")
     page.wait_loaded(renamed)
+
+
+BANNER = (By.CSS_SELECTOR, 'main img[src*="/banner"]')
+PICTURE_DIALOG = headed_dialog("image-picker-title")
+
+
+def test_giving_a_campaign_a_banner_and_taking_it_away(
+    make_campaign, as_admin: LoginPage, driver: WebDriver, settings: Settings,
+    tmp_path: pathlib.Path,
+) -> None:
+    picture = tmp_path / "banner.jpg"
+    media.cover(picture)
+    campaign = make_campaign()
+    page = _detail(driver, settings, campaign)
+    page.click(L.button("campaignDetail.banner.empty"))
+    waits.visible(driver, PICTURE_DIALOG)
+    waits.present(driver, (By.CSS_SELECTOR, '[data-testid="image-picker-input"]')).send_keys(
+        str(picture)
+    )
+    waits.clickable(driver, L.button("imagePicker.save")).click()
+    waits.gone(driver, PICTURE_DIALOG)
+    waits.visible(driver, BANNER)
+    driver.refresh()
+    page.wait_loaded(campaign["name"])
+    drawn = waits.visible(driver, BANNER)
+    waits.wait_for(
+        driver, lambda d: d.execute_script("return arguments[0].naturalWidth > 0", drawn)
+    )
+
+    # Its button only shows on hover or focus.
+    edit = waits.present(driver, L.button("campaignDetail.banner.edit"))
+    driver.execute_script("arguments[0].focus(); arguments[0].click()", edit)
+    waits.visible(driver, PICTURE_DIALOG)
+    waits.clickable(driver, L.button("imagePicker.remove")).click()
+    waits.gone(driver, BANNER)
+    driver.refresh()
+    page.wait_loaded(campaign["name"])
+    assert page.has(L.button("campaignDetail.banner.empty"))
+
+
+def test_turning_a_personal_campaign_into_a_group_one(
+    make_campaign, as_admin: LoginPage, driver: WebDriver, settings: Settings
+) -> None:
+    campaign = make_campaign(gm=False)
+    page = _detail(driver, settings, campaign)
+    assert not page.has(L.button("campaignDetail.overview.invite"))
+    page.action("campaignDetail.convertToGroup")
+    accept_confirm(driver)
+    waits.visible(driver, L.button("campaignDetail.overview.invite"))
+    listing = _list(driver, settings)
+    assert campaign["name"] in listing.section_text("campaigns.gmCampaigns")
+
+
+def test_what_a_player_is_not_offered(
+    make_campaign, temp_user: dict, api: ApiClient, as_user, driver: WebDriver,
+    settings: Settings,
+) -> None:
+    campaign = make_campaign(gm=True, description="Bring a **rope**.")
+    join(api, settings, campaign, temp_user)
+    as_user(temp_user["username"], temp_user["password"],
+            landing=f"/campaigns/{campaign['id']}/overview")
+    page = CampaignDetailPage(driver, settings)
+    page.wait_loaded(campaign["name"])
+    assert "Bring a rope." in page.main_text()
+    for control in (
+        CampaignDetailPage.ACTIONS,
+        L.button("campaignDetail.overview.invite"),
+        L.button("campaignDetail.banner.empty"),
+        L.button("guests.guests"),
+    ):
+        assert not page.has(control), control
+
+
+# --------------------------------------------------------------------------
+# Characters
+# --------------------------------------------------------------------------
+
+
+ADD_CHARACTER = L.button("campaignCharacters.add")
+
+
+def _open_link(name: str) -> waits.Locator:
+    return L.aria("characters.open", tag="a", name=name)
+
+
+def test_bringing_a_character_to_a_campaign(
+    make_campaign, temp_user: dict, api: ApiClient, as_user, driver: WebDriver,
+    settings: Settings,
+) -> None:
+    campaign = make_campaign(gm=True)
+    player = join(api, settings, campaign, temp_user)
+    with installed_sheet(player) as schema:
+        maren = player.post("/characters", json={"schema_ref": schema, "name": "Maren Holt"})
+        try:
+            as_user(temp_user["username"], temp_user["password"],
+                    landing=f"/campaigns/{campaign['id']}/overview")
+            page = CampaignDetailPage(driver, settings)
+            page.wait_loaded(campaign["name"])
+            waits.visible(driver, L.text("campaignCharacters.empty"))
+            page.click(ADD_CHARACTER)
+            offered = waits.visible(driver, L.aria("campaignCharacters.addTitle", tag="ul"))
+            offered.find_element(By.XPATH, ".//button[contains(., 'Maren Holt')]").click()
+            waits.visible(driver, _open_link("Maren Holt"))
+            # Now that they are here, there is nobody left to bring.
+            page.click(ADD_CHARACTER)
+            nobody = t("campaignCharacters.noneToAdd")
+            waits.wait_for(driver, lambda d: page.has_text_anywhere(nobody))
+
+            # The GM finds them on the campaign.
+            as_user(settings.admin_username, settings.admin_password,
+                    landing=f"/campaigns/{campaign['id']}/overview")
+            page.wait_loaded(campaign["name"])
+            waits.clickable(driver, _open_link("Maren Holt")).click()
+            waits.url_contains(driver, f"/characters/{maren['id']}")
+        finally:
+            player.delete(f"/characters/{maren['id']}")
 
 
 def test_archiving_hides_a_campaign_until_asked_for(
@@ -205,7 +451,9 @@ def test_adding_a_map_to_a_campaign_from_its_page(
 
     map_page.add_to_campaign()
     dialog = waits.visible(driver, (By.CSS_SELECTOR, '[role="dialog"]'))
-    Select(dialog.find_element(By.TAG_NAME, "select")).select_by_value(campaign["id"])
+    # The campaigns to choose from are fetched once the dialog is open.
+    choice = waits.visible(driver, (By.CSS_SELECTOR, '[role="dialog"] select'))
+    Select(choice).select_by_value(campaign["id"])
     dialog.find_element(*L.button("addToCampaign.add")).click()
     waits.gone(driver, (By.CSS_SELECTOR, '[role="dialog"]'))
 
