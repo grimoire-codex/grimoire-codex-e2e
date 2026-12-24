@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
+import signal
 import tempfile
 import time
 
@@ -17,6 +18,10 @@ from .server import GrimoireServer, app_repo, check_frontend, prepare_template, 
 
 
 def main() -> None:
+    # A plain `kill` has to take the server down too, as does an interrupt when
+    # started in the background, where the shell has it ignored.
+    for stop in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(stop, signal.default_int_handler)
     if stale := check_frontend(app_repo()):
         print(f"WARNING: {stale}")
     with tempfile.TemporaryDirectory(prefix="grimoire-e2e-serve-") as tmp:
