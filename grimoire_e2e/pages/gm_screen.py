@@ -55,8 +55,7 @@ class Panel:
 
     def type_into(self, locator: waits.Locator, text: str) -> None:
         box = self.find(locator)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     # -- the frame ----------------------------------------------------------
 
@@ -87,8 +86,7 @@ class Panel:
         if field.tag_name == "select":
             Select(field).select_by_value(value)
         else:
-            field.clear()
-            field.send_keys(value)
+            waits.replace_text(field, value)
 
     def done(self, title: Optional[str] = None) -> None:
         """Save the settings. Give `title` when they rename the panel."""

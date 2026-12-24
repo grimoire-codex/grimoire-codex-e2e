@@ -76,13 +76,11 @@ class CampaignEditor:
 
     def set_name(self, name: str) -> None:
         box = self.driver.find_element(*self.NAME)
-        box.clear()
-        box.send_keys(name)
+        waits.replace_text(box, name)
 
     def set_description(self, text: str) -> None:
         box = self.driver.find_element(*self.DESCRIPTION)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     def set_gm_campaign(self, on: bool) -> None:
         box = self.driver.find_element(*self.IS_GM)
@@ -114,13 +112,11 @@ class CampaignEditor:
         box = waits.visible(
             self.driver, L.aria("campaignEditor.systemCustomPlaceholder", tag="input")
         )
-        box.clear()
-        box.send_keys(name)
+        waits.replace_text(box, name)
 
     def set_gm_title(self, title: str) -> None:
         box = self.driver.find_element(*self.GM_TITLE)
-        box.clear()
-        box.send_keys(title)
+        waits.replace_text(box, title)
 
     def toggle_label(self, label: str) -> None:
         """Pick or drop one of the campaign labels, such as `west_marches`."""
@@ -332,8 +328,7 @@ class CampaignDetailPage(BasePage):
     def set_character_name(self, username: str, character: str) -> None:
         self.click(self.member_control("a11y.campaign.editCharacterNameFor", username))
         box = waits.visible(self.driver, L.aria("members.characterNamePlaceholder", tag="input"))
-        box.clear()
-        box.send_keys(character)
+        waits.replace_text(box, character)
         self.click(L.button("members.save"))
         waits.gone(self.driver, L.aria("members.characterNamePlaceholder", tag="input"))
 

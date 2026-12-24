@@ -68,8 +68,7 @@ class WikiPage(BasePage):
 
     def search(self, text: str) -> None:
         box = waits.visible(self.driver, self.SEARCH)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     def row_link(self, title: str) -> waits.Locator:
         """A page's own link in the tree."""
@@ -198,12 +197,10 @@ class WikiPage(BasePage):
              visibility: Optional[str] = None) -> None:
         if title is not None:
             box = waits.visible(self.driver, self.TITLE)
-            box.clear()
-            box.send_keys(title)
+            waits.replace_text(box, title)
         if body is not None:
             area = waits.visible(self.driver, self.BODY)
-            area.clear()
-            area.send_keys(body)
+            waits.replace_text(area, body)
         if visibility is not None:
             Select(waits.visible(self.driver, self.VISIBILITY)).select_by_value(visibility)
 
@@ -385,8 +382,7 @@ class TemplatesDialog:
                 "//*[self::input or self::textarea]",
             ),
         )
-        box.clear()
-        box.send_keys(value)
+        waits.replace_text(box, value)
 
     def submit(self, key: str) -> None:
         dialog = self.driver.find_element(*self.ROOT)

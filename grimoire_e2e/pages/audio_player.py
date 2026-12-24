@@ -30,8 +30,7 @@ class SaveSetDialog:
 
     def name(self, name: str) -> None:
         box = self.root.find_element(*self.NAME)
-        box.clear()
-        box.send_keys(name)
+        waits.replace_text(box, name)
 
     def save(self) -> None:
         self.root.find_element(*L.button("common.save")).click()

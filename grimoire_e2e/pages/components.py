@@ -63,8 +63,7 @@ class FilterModal:
 
     def search(self, query: str) -> None:
         box = self._find(L.aria("sortFilter.searchLabel", tag="input"))
-        box.clear()
-        box.send_keys(query)
+        waits.replace_text(box, query)
 
     def pick_tags(self, *names: str, group: int = 1) -> None:
         """Tick tags, by the names shown, in one of the tag query's groups."""
@@ -78,8 +77,7 @@ class FilterModal:
 
     def save_preset(self, name: str, as_default: bool = False) -> None:
         box = self._find(L.aria("sortFilter.savePrompt", tag="input"))
-        box.clear()
-        box.send_keys(name)
+        waits.replace_text(box, name)
         if as_default:
             self._find(
                 (
@@ -251,8 +249,7 @@ class BulkBar:
         )
 
     def add_tags(self, *tags: str) -> None:
-        self.tags_input.clear()
-        self.tags_input.send_keys(", ".join(tags))
+        waits.replace_text(self.tags_input, ", ".join(tags))
         self.root.find_element(*L.button("bulk.addTags")).click()
         # The button reads "Applying…" while the request is in flight.
         waits.wait_for(

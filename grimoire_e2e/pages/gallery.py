@@ -143,8 +143,7 @@ class GalleryPage(BasePage):
     def search(self, text: str) -> None:
         def type_query() -> None:
             box = self.search_box
-            box.clear()
-            box.send_keys(text)
+            waits.replace_text(box, text)
 
         waits.retrying(type_query)
 

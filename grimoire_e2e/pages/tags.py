@@ -81,8 +81,7 @@ class TagsPage(BasePage):
 
     def search(self, text: str) -> None:
         box = waits.visible(self.driver, self.SEARCH)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     def category(self, category: str) -> WebElement:
         """A category's heading, which opens and closes its tags."""
@@ -137,7 +136,6 @@ class TagsPage(BasePage):
     def rename_to(self, display: str) -> None:
         self.click(self.RENAME)
         box = waits.visible(self.driver, self.RENAME_INPUT)
-        box.clear()
-        box.send_keys(display)
+        waits.replace_text(box, display)
         self.click(self.SAVE_RENAME)
         waits.gone(self.driver, self.RENAME_INPUT)

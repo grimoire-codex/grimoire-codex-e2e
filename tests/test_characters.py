@@ -105,7 +105,7 @@ def test_installing_a_sheet_from_the_catalogue(
     catalogue = page.open_list().manage_sheets().browse()
     catalogue.search("no such sheet")
     catalogue.wait_for_text(t("characters.noSheetsFound"))
-    waits.visible(driver, catalogue.SEARCH).clear()
+    waits.replace_text(waits.visible(driver, catalogue.SEARCH), "")
     catalogue.search("diver")
     catalogue.press(catalogue.install_button(SHEET))
     catalogue.wait_for_text(t("characters.installed"))

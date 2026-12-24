@@ -274,8 +274,7 @@ def test_bookmarking_a_page_and_jumping_back_to_it(
 
     reader.click(BookReaderPage.BOOKMARK_PAGE)
     box = waits.visible(reader.driver, BookReaderPage.BOOKMARK_LABEL)
-    box.clear()
-    box.send_keys(label)
+    waits.replace_text(box, label)
     save = t("bookmark.save")
     reader.click(("xpath", f"//*[@role='dialog']//button[normalize-space(.)='{save}']"))
     waits.wait_for(reader.driver, lambda d: not d.find_elements(*BookReaderPage.BOOKMARK_LABEL))

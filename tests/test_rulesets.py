@@ -116,7 +116,7 @@ def test_installing_a_pack_and_uninstalling_it(
     catalogue = content.browse_packs()
     catalogue.search("nothing by this name")
     catalogue.wait_for_text(t("contentPacks.noneFound"))
-    catalogue.find(catalogue.SEARCH).clear()
+    waits.replace_text(catalogue.find(catalogue.SEARCH), "")
     catalogue.search("tidewrack")
     catalogue.press(catalogue.INSTALL)
     content.wait_for_pack(PACK)
@@ -192,8 +192,7 @@ def test_homebrew_is_made_changed_and_picked_on_a_sheet(
     entry = content.edit_entry("Tide Clerk")
     # Everything it held is there to change, not only its name.
     assert entry.box("Berth").get_attribute("value") == "Aft"
-    entry.box("Berth").clear()
-    entry.box("Berth").send_keys("Fore")
+    waits.replace_text(entry.box("Berth"), "Fore")
     entry.save()
     waits.gone(driver, entry.ROOT)
 

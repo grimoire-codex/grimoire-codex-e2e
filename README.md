@@ -15,10 +15,13 @@ git clone https://github.com/grimoire-codex/grimoire-codex-e2e
 cd grimoire-codex-e2e
 pip install -r requirements.txt
 
-python3 -m pytest                          # tests ../grimoire
-python3 -m pytest --repo ~/code/grimoire   # or a checkout somewhere else
-python3 -m pytest --build                  # build its frontend first
+python3 -m pytest                              # tests ../grimoire
+python3 -m pytest --repo=$HOME/code/grimoire   # or a checkout somewhere else
+python3 -m pytest --build                      # build its frontend first
 ```
+
+Keep the `=` in `--repo=`. After a space, pytest takes the path for the tests to run
+and stops with "unrecognized arguments". `GRIMOIRE_REPO` in `.env` does the same job.
 
 Some ways to run less, or faster:
 
@@ -31,6 +34,7 @@ python3 -m pytest --headed -k bookmark     # watch it happen
 
 Each worker needs about one core and has a browser and a server of its own, so
 keep `-n` at or below half your cores. On an overloaded machine tests time out.
+The whole suite, close to a thousand tests, takes about 15 minutes with `-n 4`.
 
 No driver install is needed: Selenium fetches one that matches your browser.
 
@@ -122,9 +126,12 @@ run should only reach a server you named for it.
 | Files and sharing             | `files`, `duplicates`, `share`, `connectors`                      | `file_manager`, `duplicates`, `share_links`, `campaign_send` |
 | Settings                      | `settings`, `admin`, `addons`                                     | `settings_*`, `addons`                                      |
 
-Not covered: OCR (it is off, and the mock library has no scans), schedules
-firing at their time, and drag and drop. Tests that check a downloaded file need
-Chrome.
+A test marked `xfail` describes a bug in the app, with its cause; `pytest -rx`
+lists them.
+
+Not covered: OCR (it is off, and the mock library has no scans), schedules firing
+at their time, printing, drag and drop, and uploading a whole folder. Tests that
+check a downloaded file need Chrome.
 
 ## When a test fails
 

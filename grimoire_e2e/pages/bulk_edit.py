@@ -59,8 +59,7 @@ class BulkEditDialog:
 
     def set_field(self, name: str, value: str) -> None:
         box = self.field(name)
-        box.clear()
-        box.send_keys(value)
+        waits.replace_text(box, value)
 
     def apply_to_all(self, count: int, *label_keys: str) -> None:
         """Copy these fields, and only these, from the item on screen to all `count`."""

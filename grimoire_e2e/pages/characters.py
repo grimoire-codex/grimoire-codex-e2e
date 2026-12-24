@@ -644,8 +644,7 @@ class AllValuesDialog(_Dialog):
 
     def search(self, text: str) -> None:
         box = self.find(self.SEARCH)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
 
 class SheetTemplateDialog(_Dialog):

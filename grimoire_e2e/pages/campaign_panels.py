@@ -149,8 +149,7 @@ class ResourcePicker:
 
     def search(self, text: str) -> None:
         box = self.driver.find_element(*self.SEARCH)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     def item(self, name: str) -> waits.Locator:
         return (
@@ -203,8 +202,7 @@ class CategoryDialog:
         waits.clickable(self.driver, self._button("common.edit", name)).click()
         save = waits.visible(self.driver, self._button("common.save", name))
         box = save.find_element(By.XPATH, "../input|../..//input[not(@type='file')]")
-        box.clear()
-        box.send_keys(to)
+        waits.replace_text(box, to)
         save.click()
         waits.visible(self.driver, self._button("common.edit", to))
 

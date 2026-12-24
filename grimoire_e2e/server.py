@@ -228,6 +228,20 @@ class GrimoireServer:
         self.stop()
         raise ServerError(f"the backend never answered:\n{self.tail()}")
 
+    def wait_for_first_scan(self, timeout: float = 300) -> None:
+        """Wait for the scan the server does by itself when it starts to have ended.
+
+        It begins a moment after the server first answers, so its status alone can
+        say that nothing is running before it has started. The log is sure. Follow
+        with `ApiClient.wait_for_scan`, as books are still being indexed.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if "Scan finished" in self.log.read_text(errors="replace"):
+                return
+            time.sleep(0.1)
+        raise ServerError(f"the first scan never finished:\n{self.tail()}")
+
     def stop(self) -> None:
         if self._process is None or self._process.poll() is not None:
             return
@@ -281,9 +295,18 @@ def prepare_template(target: pathlib.Path) -> None:
     build_library(target / "library")
     with running(GrimoireServer(target)) as server:
         api = server.admin()
-        # The scan starts on its own at boot; a rescan after it settles picks up
-        # nothing new but proves the first one finished.
+        server.wait_for_first_scan()
         api.wait_for_scan(timeout=300)
+        # A scan passes over a system it cannot register because something else is
+        # writing to the database, as creating the admin account just did. The next
+        # scan finds it, which would otherwise be in the middle of somebody's test.
+        for _ in range(5):
+            api.rescan(timeout=300)
+            status = api.wait_for_scan(timeout=300)
+            if not any(v for k, v in status.items() if k.startswith("new_")):
+                break
+        else:
+            raise ServerError(f"scans keep finding more:\n{server.tail()}")
         books = api.get("/stats")["books"]
         if not books:
             raise ServerError(f"the mock library scanned to nothing:\n{server.tail()}")

@@ -35,8 +35,7 @@ class SessionDialog:
         for key, value in texts.items():
             if value is not None:
                 box = waits.visible(self.driver, field_labelled(f"gameSessions.form.{key}"))
-                box.clear()
-                box.send_keys(str(value))
+                waits.replace_text(box, str(value))
         if date is not None:
             set_date(self.driver, field_labelled("gameSessions.form.date"), date)
         if time is not None:

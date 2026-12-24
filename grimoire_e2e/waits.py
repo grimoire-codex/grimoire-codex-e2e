@@ -14,6 +14,7 @@ from selenium.common.exceptions import (
     StaleElementReferenceException,
     TimeoutException,
 )
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
@@ -55,6 +56,16 @@ def retrying(action: Callable[[], T], attempts: int = 5) -> T:
             if attempt == attempts - 1:
                 raise
     raise AssertionError("unreachable")
+
+
+def replace_text(element: WebElement, text: str) -> None:
+    """Replace what a field holds with `text`, as somebody typing over it would.
+
+    Selenium's own `clear()` empties the field without a keystroke. React can miss
+    that and put the old value back, and the new one is then typed after it.
+    """
+    element.parent.execute_script("arguments[0].focus(); arguments[0].select()", element)
+    element.send_keys(text or Keys.DELETE)
 
 
 def visible(driver: WebDriver, locator: Locator, timeout: Optional[int] = None) -> WebElement:

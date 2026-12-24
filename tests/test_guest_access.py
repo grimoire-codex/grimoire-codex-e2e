@@ -104,8 +104,7 @@ class GuestLogin(BasePage):
     def enter(self, code: str) -> None:
         self.reveal()
         box = self.driver.find_element(*GUEST_CODE)
-        box.clear()
-        box.send_keys(code)
+        waits.replace_text(box, code)
         self.click(L.button("login.enterAsGuest"))
 
 

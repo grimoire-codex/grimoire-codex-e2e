@@ -143,8 +143,15 @@ class ImagePicker(SystemDetailPage):
         self.root.find_element(*L.button(f"imagePicker.mode.{mode}")).click()
 
     def upload(self, path: pathlib.Path) -> None:
-        self.set_mode("upload")
-        waits.present(self.driver, self.FILE).send_keys(str(path))
+        def ready(d) -> list[WebElement]:
+            if not d.find_elements(*self.FILE):
+                # A click while the dialog is still sliding in can miss the button.
+                self.set_mode("upload")
+            return d.find_elements(*self.FILE)
+
+        waits.wait_for(
+            self.driver, ready, message="the picker never offered to upload a file"
+        )[0].send_keys(str(path))
 
     def open_tab(self, kind: str) -> None:
         self.root.find_element(*L.button(f"imagePicker.tab.{kind}")).click()
@@ -191,8 +198,7 @@ class MetadataFetchDialog(SystemDetailPage):
     def search_source(self, source: str, query: str) -> None:
         Select(waits.visible(self.driver, self.SOURCE)).select_by_value(source)
         box = self.root.find_element(*self.QUERY)
-        box.clear()
-        box.send_keys(query)
+        waits.replace_text(box, query)
         self.root.find_element(*self.SEARCH).click()
 
     def choose(self, label: str) -> None:

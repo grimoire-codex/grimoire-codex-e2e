@@ -53,8 +53,7 @@ class SearchPage(BasePage):
 
     def type_query(self, query: str) -> None:
         box = waits.visible(self.driver, self.INPUT)
-        box.clear()
-        box.send_keys(query)
+        waits.replace_text(box, query)
 
     def query_value(self) -> str:
         return self.driver.find_element(*self.INPUT).get_attribute("value") or ""

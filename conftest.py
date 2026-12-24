@@ -47,7 +47,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Test a server that is already running instead of starting one",
     )
     group.addoption(
-        "--repo", default=None, help="Grimoire checkout to test (default: ../grimoire)"
+        "--repo",
+        default=None,
+        help="Grimoire checkout to test, written --repo=PATH (default: ../grimoire)",
     )
     group.addoption(
         "--build", action="store_true", default=False, help="Build the frontend before testing"
@@ -151,6 +153,7 @@ def _worker_server(
     try:
         server.start()
         api = server.admin()
+        server.wait_for_first_scan()
         api.wait_for_scan(timeout=300)
         api.use_addon_catalogue(mocks.url("/addons/index.json"))
         yield server
@@ -193,7 +196,9 @@ def launch(
             clone_template(pathlib.Path(os.environ[RUN_DIR]) / "template", workdir)
         server = GrimoireServer(workdir, mocks, env)
         started.append(server)
-        return server.start()
+        server.start()
+        server.wait_for_first_scan()
+        return server
 
     try:
         yield _launch

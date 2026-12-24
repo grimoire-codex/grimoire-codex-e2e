@@ -129,8 +129,7 @@ class BookVersions(BookEditor):
             self.driver, lambda d: self.row(filename).find_element(By.TAG_NAME, "form")
         )
         box = form.find_element(By.TAG_NAME, "input")
-        box.clear()
-        box.send_keys(label)
+        waits.replace_text(box, label)
         form.find_element(By.CSS_SELECTOR, 'button[type="submit"]').click()
 
     def press(self, filename: str, key: str) -> None:
@@ -160,8 +159,7 @@ class ReaderDetails(BookReaderPage):
 
     def set_field(self, field: str, value: str) -> None:
         box = waits.visible(self.driver, (By.ID, f"reader-book-field-{field}"))
-        box.clear()
-        box.send_keys(value)
+        waits.replace_text(box, value)
 
     def save(self) -> None:
         button = waits.clickable(self.driver, self.SAVE)

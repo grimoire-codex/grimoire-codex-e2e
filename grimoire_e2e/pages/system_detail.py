@@ -198,8 +198,7 @@ class SystemDetailPage(BasePage):
 
     def search(self, query: str) -> None:
         box = waits.visible(self.driver, self.SEARCH)
-        box.clear()
-        box.send_keys(query)
+        waits.replace_text(box, query)
 
     def page_hits(self) -> list[WebElement]:
         """Links to the pages a search inside the system found."""
@@ -239,8 +238,7 @@ class SystemDetailPage(BasePage):
 
     def set_field(self, field_id: str, value: str) -> None:
         box = self.field(field_id)
-        box.clear()
-        box.send_keys(value)
+        waits.replace_text(box, value)
 
     def save_editor(self) -> None:
         waits.clickable(self.driver, L.button("systemEditor.saveChanges")).click()

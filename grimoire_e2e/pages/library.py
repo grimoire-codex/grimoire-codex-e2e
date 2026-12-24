@@ -164,8 +164,7 @@ class LibraryPage(BasePage):
 
     def search(self, text: str) -> None:
         box = waits.visible(self.driver, self.SEARCH)
-        box.clear()
-        box.send_keys(text)
+        waits.replace_text(box, text)
 
     def clear_search(self) -> None:
         self.click(L.aria("common.clearSearch", tag="button"))

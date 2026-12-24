@@ -49,14 +49,9 @@ class BasePage:
         waits.clickable(self.driver, locator, timeout).click()
 
     def type_into(self, locator: waits.Locator, text: str) -> None:
-        """Clear a field and type into it.
-
-        `clear()` on a React-controlled input can leave state out of sync, so
-        the value is selected and overwritten by the send_keys instead.
-        """
+        """Replace what a field holds."""
         element = waits.visible(self.driver, locator)
-        element.clear()
-        element.send_keys(text)
+        waits.replace_text(element, text)
 
     def has(self, locator: waits.Locator) -> bool:
         return waits.is_present(self.driver, locator)

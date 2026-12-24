@@ -88,8 +88,7 @@ class MapPage(WikiPage):
         for locator, value in fields.items():
             if value is not None:
                 box = waits.visible(self.driver, locator)
-                box.clear()
-                box.send_keys(value)
+                waits.replace_text(box, value)
         if gm_only is not None:
             hidden = L.xpath_string(t("wikiMap.pinGmOnly"))
             box = waits.visible(
