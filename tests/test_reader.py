@@ -1,24 +1,22 @@
 """The book reader (/library/book/:id).
 
-Covers rendering (PDF pages, image books, archives), page navigation by
-button, input, keyboard and deep link, resuming where you left off, zoom, the
-page / spread / native-PDF modes, the contents, search, bookmarks and details
-panels, favoriting, the shortcut overlay, and the back button.
-
-The reader book is chosen from the library by shape: a text-indexed PDF of
-moderate length, preferring one with a table of contents.
+Covers rendering a PDF's pages, page navigation by button, input, keyboard and
+deep link, resuming where you left off, zoom, the page / spread / native-PDF
+modes, the contents, search, bookmarks and details panels, favoriting, the
+shortcut overlay, and the back button. Other kinds of file are in
+test_reader_formats.py, and the reader's tools in test_reader_tools.py.
 """
 from __future__ import annotations
 
-import re
 import uuid
-from typing import Iterator, Optional
+from typing import Iterator
 
 import pytest
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from grimoire_e2e import ApiClient, waits
+from grimoire_e2e.book_setup import book_named
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
 from grimoire_e2e.pages import BookReaderPage, LoginPage
@@ -27,57 +25,11 @@ from grimoire_e2e.pages.system_detail import SystemDetailPage
 pytestmark = pytest.mark.reader
 
 
-# --------------------------------------------------------------------------
-# Choosing books
-# --------------------------------------------------------------------------
-
-
-def _first_book(api: ApiClient, mime_prefix: str) -> dict:
-    """The first indexed book of a type, or skip.
-
-    A realistic library mixes PDFs with images and archives indexed as books,
-    so "the first book" says nothing about which reader path a test exercises.
-    """
-    book = next(
-        (
-            b
-            for b in api.list_books(limit=500)
-            if b.get("mime_type", "").startswith(mime_prefix)
-            and b.get("page_count")
-            and not b.get("is_missing")
-        ),
-        None,
-    )
-    if book is None:
-        pytest.skip(f"library has no {mime_prefix}* books indexed")
-    return book
-
-
-def _toc(api: ApiClient, book_id: str) -> list[dict]:
-    data = api.get(f"/books/{book_id}/toc")
-    return data if isinstance(data, list) else (data or {}).get("toc") or []
-
-
 @pytest.fixture(scope="module")
 def pdf(api: ApiClient) -> dict:
-    """A text-indexed PDF of 8–120 pages, with a table of contents if one exists."""
-    candidates = sorted(
-        (
-            b
-            for b in api.list_books(limit=500)
-            if b.get("mime_type") == "application/pdf"
-            and b.get("indexed")
-            and 8 <= (b.get("page_count") or 0) <= 120
-        ),
-        key=lambda b: b["page_count"],
-    )
-    if not candidates:
-        pytest.skip("no text-indexed PDF of a usable length")
-    for book in candidates[:40]:
-        toc = _toc(api, book["id"])
-        if any(e.get("page", 0) > 1 for e in toc):
-            return {**book, "toc": toc}
-    return {**candidates[0], "toc": []}
+    """The mock library's 13-page rulebook, with its table of contents."""
+    book = book_named(api, "Tidewrack Core Rules")
+    return {**book, "toc": api.get(f"/books/{book['id']}/toc")["toc"]}
 
 
 @pytest.fixture
@@ -93,47 +45,8 @@ def reader(as_admin: LoginPage, driver: WebDriver, settings: Settings, pdf: dict
 # --------------------------------------------------------------------------
 
 
-def test_book_reader_renders_a_page(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
-) -> None:
-    """A PDF page goes through the server-side render (PyMuPDF -> WebP)."""
-    book = _first_book(api, "application/pdf")
-
-    reader = BookReaderPage(driver, settings)
-    reader.open_book(book["id"])
-    # Server-side render on a cold cache is genuinely slow; uses slow_timeout.
-    assert reader.wait_for_page_render().is_displayed()
-
-
-def test_book_reader_shows_an_image_book(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
-) -> None:
-    """An image indexed as a book is served as the file itself, token in hand."""
-    book = _first_book(api, "image/")
-
-    reader = BookReaderPage(driver, settings)
-    reader.open_book(book["id"])
-    assert reader.wait_for_image_book().is_displayed()
-
-
-def test_an_archive_offers_a_download_instead_of_a_reader(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
-) -> None:
-    archive = next(
-        (b for b in api.list_books(limit=500) if b.get("mime_type") == "application/zip"), None
-    )
-    if archive is None:
-        pytest.skip("library has no archive indexed as a book")
-
-    reader = BookReaderPage(driver, settings)
-    reader.open_book(archive["id"])
-    waits.visible(driver, ("xpath", f"//p[normalize-space(.)='{t('reader.archiveNotViewable')}']"))
-    link = driver.find_element(By.CSS_SELECTOR, f'a[download][href*="/books/{archive["id"]}/file"]')
-    assert link.is_displayed()
-
-
 def test_page_images_are_real_images(reader: BookReaderPage) -> None:
-    """The page render loads (the authenticated image request succeeds).
+    """A page goes through the server-side render (PyMuPDF -> WebP) and arrives.
 
     The image is re-queried on every poll: the reader swaps its <img> as it
     renders and preloads, and a held reference would just go stale.
@@ -178,7 +91,7 @@ def test_next_is_disabled_on_the_last_page(
 
 
 def test_typing_a_page_number_jumps_to_it(reader: BookReaderPage, pdf: dict) -> None:
-    target = min(5, pdf["page_count"])
+    target = 5
     reader.go_to_page(target)
     reader.wait_for_page(target)
     assert reader.url_page() == target
@@ -196,14 +109,14 @@ def test_arrow_keys_turn_pages(reader: BookReaderPage) -> None:
 def test_deep_link_opens_the_requested_page(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, pdf: dict
 ) -> None:
-    target = min(4, pdf["page_count"])
+    target = 4
     reader = BookReaderPage(driver, settings)
     reader.open_book(pdf["id"], page=target)
     reader.wait_for_page(target)
 
 
 def test_reopening_a_book_resumes_on_the_last_page(reader: BookReaderPage, pdf: dict) -> None:
-    target = min(4, pdf["page_count"])
+    target = 4
     reader.go_to_page(target)
     reader.wait_for_page(target)
     reader.open_book(pdf["id"])  # no ?page — progress comes from the saved prefs
@@ -213,9 +126,7 @@ def test_reopening_a_book_resumes_on_the_last_page(reader: BookReaderPage, pdf: 
 def test_back_returns_to_where_the_book_was_opened(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient, pdf: dict
 ) -> None:
-    system = api.get_system(
-        next(b for b in api.list_books(limit=500) if b["id"] == pdf["id"])["game_system_id"]
-    )
+    system = api.get_system(pdf["game_system_id"])
     shelf = SystemDetailPage(driver, settings).open_system(system["id"])
     shelf.wait_loaded(system["name"])
     shelf.set_grouped(False)
@@ -304,10 +215,7 @@ def test_mode_survives_a_reload(reader: BookReaderPage) -> None:
 
 
 def test_contents_panel_jumps_to_an_entry(reader: BookReaderPage, pdf: dict) -> None:
-    targets = [e for e in pdf["toc"] if e.get("page", 0) > 1]
-    if not targets:
-        pytest.skip("the reader book has no table of contents")
-    entry = targets[0]
+    entry = next(e for e in pdf["toc"] if e["page"] > 1)
 
     reader.panel_button("reader.contents").click()
     reader.wait_for_sidebar("toc.sidebarTitle")
@@ -319,22 +227,8 @@ def test_contents_panel_jumps_to_an_entry(reader: BookReaderPage, pdf: dict) -> 
     reader.wait_sidebar_closed()
 
 
-def _searchable_word(api: ApiClient, book: dict) -> Optional[tuple[str, int]]:
-    for page in range(2, min(book["page_count"], 6) + 1):
-        text = (api.get(f"/books/{book['id']}/page/{page}/text") or {}).get("text") or ""
-        words = sorted(set(re.findall(r"[A-Za-z]{9,}", text)), key=len, reverse=True)
-        if words:
-            return words[0], page
-    return None
-
-
-def test_search_panel_finds_text_and_jumps_to_it(
-    reader: BookReaderPage, pdf: dict, api: ApiClient
-) -> None:
-    found = _searchable_word(api, pdf)
-    if not found:
-        pytest.skip("no searchable text in the reader book")
-    word, page = found
+def test_search_panel_finds_text_and_jumps_to_it(reader: BookReaderPage) -> None:
+    word, page = "brinewarden", 4  # on the first page of every chapter
 
     reader.panel_button("common.search").click()
     box = waits.visible(reader.driver, BookReaderPage.SEARCH_INPUT)
@@ -374,7 +268,7 @@ def test_bookmarking_a_page_and_jumping_back_to_it(
     reader: BookReaderPage, pdf: dict, bookmarks_cleanup: None
 ) -> None:
     label = f"e2e bookmark {uuid.uuid4().hex[:6]}"
-    target = min(3, pdf["page_count"])
+    target = 3
     reader.go_to_page(target)
     reader.wait_for_page(target)
 

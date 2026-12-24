@@ -237,3 +237,100 @@ class BookReaderPage(BasePage):
 
     def set_mode(self, key: str) -> None:
         self.menu_item(f"reader.{key}").click()
+
+    def menu_labels(self) -> list[str]:
+        """What the ⋮ menu offers. It is closed again afterwards."""
+        labels = [waits.safe_text(i).split("\n")[0].strip() for i in self.open_more_menu()]
+        self.close_more_menu()
+        return labels
+
+    def close_more_menu(self) -> None:
+        self.driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+        waits.gone(self.driver, self.MENU_ITEMS)
+
+    def menu_checked(self, key: str) -> bool:
+        """Whether a tickable menu item is ticked, with the menu already open."""
+        expected = t(key)
+        item = next(
+            i
+            for i in self.driver.find_elements(*self.MENU_ITEMS)
+            if waits.safe_text(i).strip().startswith(expected)
+        )
+        return item.get_attribute("aria-checked") == "true"
+
+    # -- what is on the page -------------------------------------------------
+
+    def wait_for_page_image(self) -> None:
+        """Wait until a page's picture has really arrived, not just its frame."""
+        waits.wait_for(
+            self.driver,
+            lambda d: d.execute_script(
+                "return [...document.querySelectorAll(\"img[src*='/page/']\")]"
+                ".some(i => i.offsetParent && i.complete && i.naturalWidth > 0);"
+            ),
+            timeout=self.settings.slow_timeout,
+            message="page image never decoded",
+        )
+
+    def offers_panel(self, key: str) -> bool:
+        """Whether the toolbar has a button for a side panel."""
+        return self.has(L.title(key, tag="button"))
+
+    def highlighted_words(self) -> list[str]:
+        """Words marked on the page, by a search or by a bookmark of a passage."""
+        return self.driver.execute_script(
+            "return [...document.querySelectorAll('.text-overlay-word')]"
+            ".filter(w => w.style.backgroundColor).map(w => w.textContent.trim());"
+        )
+
+    def wait_for_highlight(self, words: set[str]) -> None:
+        waits.wait_for(
+            self.driver,
+            lambda d: set(self.highlighted_words()) == words,
+            timeout=self.settings.slow_timeout,
+            message=f"{words} never marked on the page (marked: {self.highlighted_words()})",
+        )
+
+    def word(self, text: str) -> WebElement:
+        """One word in the selectable text that lies over a page's picture."""
+
+        def find(driver):
+            for word in driver.find_elements(By.CSS_SELECTOR, ".text-overlay-word"):
+                if (word.get_attribute("textContent") or "").strip() == text:
+                    return word
+            return None
+
+        return waits.wait_for(
+            self.driver,
+            find,
+            timeout=self.settings.slow_timeout,
+            message=f"the page has no selectable word {text!r}",
+        )
+
+    def alert_text(self) -> str:
+        """The message shown in place of a book that cannot be opened."""
+        return waits.visible(
+            self.driver, (By.CSS_SELECTOR, 'main [role="alert"]'), self.settings.slow_timeout
+        ).text
+
+
+class TextBookPage(BookReaderPage):
+    """The reader a .txt, .md or .rtf file gets: its words, not a picture of them."""
+
+    CONTENT = (By.CSS_SELECTOR, "pre[data-selectable]")
+    COUNTER = (By.XPATH, "//span[contains(., ' / ') and preceding-sibling::button]")
+
+    def text(self) -> str:
+        return waits.visible(self.driver, self.CONTENT, self.settings.slow_timeout).text
+
+    def counter(self) -> tuple[int, int]:
+        """The page shown and how many there are."""
+        page, total = waits.visible(self.driver, self.COUNTER).text.split("/")
+        return int(page), int(total)
+
+    def wait_for_counter(self, page: int) -> None:
+        waits.wait_for(
+            self.driver,
+            lambda d: self.counter()[0] == page,
+            message=f"the document never turned to page {page}",
+        )
