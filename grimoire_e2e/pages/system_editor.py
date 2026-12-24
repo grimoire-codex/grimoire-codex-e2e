@@ -144,7 +144,7 @@ class ImagePicker(SystemDetailPage):
 
     def upload(self, path: pathlib.Path) -> None:
         self.set_mode("upload")
-        self.root.find_element(*self.FILE).send_keys(str(path))
+        waits.present(self.driver, self.FILE).send_keys(str(path))
 
     def open_tab(self, kind: str) -> None:
         self.root.find_element(*L.button(f"imagePicker.tab.{kind}")).click()

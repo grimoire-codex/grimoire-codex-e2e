@@ -34,6 +34,9 @@ def _lines(page: SettingsPage) -> list[str]:
 
 def _write_a_line(api: ApiClient) -> None:
     api.post("/maintenance/cleanup-missing")
+    # Cleanup forgets how tags that are only on folders are written, until a scan.
+    api.rescan()
+    api.wait_for_scan()
 
 
 @pytest.fixture

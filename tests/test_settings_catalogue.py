@@ -101,7 +101,7 @@ def test_a_genre_under_another_genre(
 
 
 def test_a_licence_a_system_uses_is_only_removed_when_you_insist(
-    entry: str, catalogue: SettingsPage, api: ApiClient, driver: WebDriver
+    managed_server, entry: str, catalogue: SettingsPage, api: ApiClient, driver: WebDriver
 ) -> None:
     system = next(s for s in api.list_systems() if s["name"] == "Moth & Marrow")
     catalogue.expand("licenses")
@@ -146,6 +146,8 @@ def test_a_licence_a_system_uses_is_only_removed_when_you_insist(
         assert entry not in _names(api, "licenses")
     finally:
         api.update_system(system["id"], license="")
+        # Saving the form also pins the cover it was showing.
+        managed_server.put_back("game_systems", system["id"], cover_book_id=None)
 
 
 @pytest.mark.xfail(

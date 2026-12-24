@@ -328,9 +328,35 @@ class ApiClient:
 
     # -- scanning ---------------------------------------------------------
 
-    def rescan(self, **body: Any) -> Any:
-        """Kick off a background library scan (admin only)."""
-        return self.post("/rescan", json=body or None)
+    def rescan(self, timeout: int = 180, **body: Any) -> None:
+        """Scan the library, and return once that scan has read it.
+
+        The server only promises to try. It does nothing if a scan is running,
+        which may be the folder watcher's and past the file that matters here, and
+        it may not have started when its status is next looked at. What it logs is
+        the only sure sign, so read that. Follow with `wait_for_scan`, as books are
+        still being indexed.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            seen = self.get("/logs", params={"limit": 1})["max_seq"]
+            started = self.post("/rescan", json=body or None)["status"] == "scan_started"
+            asked = time.monotonic()
+            while started and time.monotonic() < deadline:
+                lines = self.get("/logs", params={"after_seq": seen, "limit": 1000})["entries"]
+                said = " ".join(line["message"] for line in lines)
+                if "ignoring this request" in said:
+                    break
+                # Its beginning too: another scan's end may come just after `seen`.
+                if "Scan finished" in said.partition("Scanning your library for new")[2]:
+                    return
+                if time.monotonic() - asked > 10 and not self.scan_status().get("running"):
+                    # A server with several workers logs in each of them.
+                    return
+                time.sleep(0.1)
+            self.wait_for_scan()
+            time.sleep(0.1)
+        raise TimeoutError(f"no library scan of its own within {timeout}s")
 
     def scan_status(self) -> dict:
         return self.get("/scan-status")

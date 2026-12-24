@@ -318,15 +318,15 @@ def test_uploading_and_removing_a_cover(
     picker.save()
 
     # Saved on its own: the form's Save is never pressed.
+    waits.wait_for(editor.driver, lambda d: api.get_system(system["id"])["has_cover"])
+    editor.open_editor(system)
     preview = waits.visible(editor.driver, SystemEditor.COVER_PREVIEW)
     waits.wait_for(
         editor.driver,
         lambda d: d.execute_script("return arguments[0].naturalWidth > 0", preview),
         message="the uploaded cover never loaded",
     )
-    assert api.get_system(system["id"])["has_cover"]
 
-    editor.open_editor(system)
     waits.visible(editor.driver, SystemEditor.COVER_REPLACE)
     editor.click(SystemEditor.COVER_REMOVE)
     waits.visible(editor.driver, SystemEditor.COVER_CHOOSE)

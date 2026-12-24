@@ -264,8 +264,13 @@ def test_updating_a_sheet_from_the_list(
         message="the update was never offered",
     )
     page.click(CharactersPage.UPDATE_SHEETS)
+    # The button says something else while it works, so its going proves nothing yet.
+    waits.wait_for(
+        driver,
+        lambda d: [s["version"] for s in installed_schemas(api)] == ["1.1.0"],
+        message="the sheet was never updated",
+    )
     waits.gone(driver, CharactersPage.UPDATE_SHEETS)
-    assert [s["version"] for s in installed_schemas(api)] == ["1.1.0"]
     assert character["id"] in page.card_ids()
 
 

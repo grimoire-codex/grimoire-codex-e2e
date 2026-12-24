@@ -106,8 +106,10 @@ class BookVersions(BookEditor):
         )
 
     def described_as(self, filename: str) -> str:
-        """What kind of version a file is, as its line says."""
+        """What kind of version a file is, as its line says. Empty mid-redraw."""
         lines = waits.safe_text(self.row(filename)).split("\n")
+        if filename not in lines:
+            return ""
         return lines[lines.index(filename) + 1].rsplit(" · ", 1)[0]
 
     def wait_for_description(self, filename: str, expected: str) -> None:

@@ -7,6 +7,7 @@ with the browser.
 from __future__ import annotations
 
 from selenium import webdriver
+from selenium.common.exceptions import SessionNotCreatedException
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from .config import Settings
@@ -73,16 +74,23 @@ def build_options(settings: Settings):
     )
 
 
+def _start(settings: Settings) -> WebDriver:
+    options = build_options(settings)
+    if settings.remote_url:
+        return webdriver.Remote(command_executor=settings.remote_url, options=options)
+    if settings.browser == "chrome":
+        return webdriver.Chrome(options=options)
+    return webdriver.Firefox(options=options)
+
+
 def create_driver(settings: Settings) -> WebDriver:
     """Start a browser session for one test."""
-    options = build_options(settings)
-
-    if settings.remote_url:
-        driver = webdriver.Remote(command_executor=settings.remote_url, options=options)
-    elif settings.browser == "chrome":
-        driver = webdriver.Chrome(options=options)
-    else:
-        driver = webdriver.Firefox(options=options)
+    try:
+        driver = _start(settings)
+    except SessionNotCreatedException:
+        # On a busy machine the browser now and then fails to open at all. The app
+        # has no part in that, so it is fair to try once more.
+        driver = _start(settings)
 
     driver.set_window_size(settings.window_width, settings.window_height)
     # No implicit wait on purpose: it silently slows every explicit wait and

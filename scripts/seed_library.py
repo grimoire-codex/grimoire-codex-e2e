@@ -215,8 +215,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     print(f"uploaded {uploaded}, skipped {skipped}, failed {len(failures)}")
 
     if uploaded:
-        api.rescan()
         print("scanning...")
+        api.rescan(timeout=args.scan_timeout)
         status = api.wait_for_scan(timeout=args.scan_timeout)
         added = ", ".join(
             f"{kind} +{status.get(f'new_{kind}', 0)}"
