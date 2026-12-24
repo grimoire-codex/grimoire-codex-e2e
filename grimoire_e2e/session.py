@@ -1,83 +1,73 @@
-"""Establishing an authenticated browser session without the login form.
+"""Signing a browser in without the login form.
 
-The backend rate-limits the auth endpoints (`AUTH_RATE_LIMIT`, default
-`10/minute`), so a suite where every test types into the login form starts
-getting 429s part-way through a run — a failure that has nothing to do with the
-behaviour under test.
+Tests that are *about* logging in drive the real form (tests/test_auth.py).
+Everything else signs in over the API and hands the browser the result.
 
-Tests that are *about* logging in should still drive the real form (see
-`tests/test_auth.py`). Everything else just needs to arrive authenticated, and
-uses `authenticate` below: it mints a token over the API once per session and
-injects it into `localStorage`, which is exactly where AuthContext looks.
+A session is two cookies: a short-lived access token, and a refresh token the
+app exchanges for a new one on every page load. The refresh token is single
+use, and presenting an old one ends the session, so two browsers can never
+share a sign-in. Each `authenticate` therefore signs in afresh.
 """
 from __future__ import annotations
 
+import requests
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from .config import Settings
 from .i18n import LANGUAGE
 
-#: Where AuthContext persists the JWT (frontend/src/context/AuthContext.jsx).
-TOKEN_KEY = "grimoire_token"
-#: Where the app persists the UI language (frontend/src/i18n.js). Pinned so
+#: Where the app persists the UI language (frontend/src/i18n.ts). Pinned so
 #: selectors keyed on en-US strings match whatever the browser's locale is.
 LANGUAGE_KEY = "grimoire:language"
 
 
-def authenticate(driver: WebDriver, settings: Settings, token: str, landing: str = "/") -> None:
-    """Put `token` in localStorage and land on `landing`, authenticated.
+def authenticate(
+    driver: WebDriver, settings: Settings, credentials: tuple[str, str], landing: str = "/"
+) -> None:
+    """Sign the browser in as `credentials` (username, password) and open `landing`."""
+    from .api import ApiClient
 
-    Two things make this fiddlier than one `setItem` call:
+    client = ApiClient(settings)
+    client.login(*credentials)
+    adopt_session(driver, settings, client.cookies, landing)
 
-    * localStorage is origin-scoped, so nothing can be written to it until the
-      browser is on the app's origin.
-    * AuthContext boots on mount and calls `localStorage.removeItem` when it
-      finds no usable token. Any approach that lets the SPA boot before the
-      token is in place races that cleanup, and loses intermittently.
 
-    So the first navigation is to a static asset (`/favicon.ico`). It is on the
-    app's origin but is not an HTML document, so the SPA bundle never runs and
-    cannot clear the key. Note the server's catch-all serves index.html for
-    unknown paths — including unknown `/api/*` ones — so a 404-ish URL would
-    boot the app and reintroduce the race. The write is also registered as a
-    document-start script, so it is in place before page scripts on the real
-    navigation that follows.
-    """
-    script = (
-        "try { window.localStorage.setItem(%r, %r); window.localStorage.setItem(%r, %r); }"
-        " catch (e) {}" % (TOKEN_KEY, token, LANGUAGE_KEY, LANGUAGE)
+def adopt_session(
+    driver: WebDriver,
+    settings: Settings,
+    cookies: requests.cookies.RequestsCookieJar,
+    landing: str = "/",
+) -> None:
+    """Give the browser the cookies of a sign-in made over HTTP."""
+    # Cookies and localStorage belong to an origin, so the browser has to be on
+    # it first. A static asset is: it is not an HTML document, so the app does
+    # not boot and cannot clear anything before it is written.
+    driver.get(f"{settings.base_url}/favicon-32x32.png")
+    driver.delete_all_cookies()
+    driver.execute_script(
+        "window.localStorage.setItem(arguments[0], arguments[1])", LANGUAGE_KEY, LANGUAGE
     )
-
-    # A static asset: same origin, not an HTML document, so nothing can clear
-    # the key between this navigation and the write below.
-    driver.get(f"{settings.base_url}/favicon.ico")
-    driver.execute_script(script)
-    _add_startup_script(driver, script)
-
+    for cookie in cookies:
+        driver.add_cookie(
+            {
+                "name": cookie.name,
+                "value": cookie.value,
+                "path": cookie.path,
+                "secure": bool(cookie.secure),
+                "httpOnly": True,
+                "sameSite": "Lax",
+            }
+        )
     driver.get(settings.url(landing))
 
 
-def _add_startup_script(driver: WebDriver, script: str) -> None:
-    """Run `script` before page scripts on each load, when the driver allows it.
-
-    Chrome exposes this through CDP; Selenium's cross-browser `script` API is
-    the fallback. Neither is fatal if unavailable — the plain `execute_script`
-    write in `authenticate` still covers browsers without either.
-    """
-    try:
-        driver.execute_cdp_cmd(  # type: ignore[attr-defined]
-            "Page.addScriptToEvaluateOnNewDocument", {"source": script}
-        )
-        return
-    except Exception:  # noqa: BLE001 - not Chrome, or CDP unavailable
-        pass
-    try:
-        driver.script.pin(script)  # type: ignore[attr-defined]
-    except Exception:  # noqa: BLE001 - older Selenium or unsupported browser
-        pass
-
-
 def clear_session(driver: WebDriver, settings: Settings) -> None:
-    """Drop any stored credentials, returning the browser to logged-out."""
-    driver.get(settings.url("/"))
-    driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
+    """Drop any stored credentials, returning the browser to signed out."""
+    driver.get(f"{settings.base_url}/favicon-32x32.png")
+    driver.delete_all_cookies()
+    driver.execute_script(
+        "window.localStorage.clear(); window.sessionStorage.clear();"
+        "window.localStorage.setItem(arguments[0], arguments[1])",
+        LANGUAGE_KEY,
+        LANGUAGE,
+    )

@@ -1,8 +1,7 @@
 """Runtime configuration for the E2E suite, read from the environment.
 
-Every knob is an environment variable so the same tests can run against a local
-dev server today and a deployed environment later without code changes. Defaults
-target the local dev setup described in the repo's CLAUDE.md (backend on 9481).
+With no `GRIMOIRE_BASE_URL` the suite starts its own servers from a Grimoire
+checkout (see server.py). With one, it tests whatever is running there.
 """
 from __future__ import annotations
 
@@ -10,8 +9,8 @@ import os
 import pathlib
 from dataclasses import dataclass, field
 
-#: Optional `KEY=value` file at the repo root (gitignored), for pointing the
-#: suite at a standing test server without exporting variables every time.
+#: Optional `KEY=value` file at the repo root (gitignored), for settings you
+#: would otherwise export every time.
 ENV_FILE = pathlib.Path(__file__).resolve().parent.parent / ".env"
 
 
@@ -52,12 +51,14 @@ def _int(name: str, default: int) -> int:
 class Settings:
     """Resolved settings for one test run."""
 
-    #: Base URL of the running Grimoire instance, no trailing slash.
+    #: Base URL of the Grimoire instance under test, no trailing slash. Empty
+    #: until a managed server has started.
     base_url: str = field(
-        default_factory=lambda: os.environ.get("GRIMOIRE_BASE_URL", "http://localhost:9481").rstrip(
-            "/"
-        )
+        default_factory=lambda: os.environ.get("GRIMOIRE_BASE_URL", "").strip().rstrip("/")
     )
+    #: Whether the suite started this server itself, so its contents are known
+    #: and it may be changed freely.
+    managed: bool = False
 
     #: Which browser to drive. Selenium Manager resolves the driver binary.
     browser: str = field(
@@ -91,11 +92,11 @@ class Settings:
         default_factory=lambda: os.environ.get("GRIMOIRE_ARTIFACT_DIR", "artifacts")
     )
 
-    #: Guard rail for the future "real environment" runs: destructive tests
-    #: (creating/deleting users, editing library data) are skipped unless this is
-    #: explicitly enabled, so pointing the suite at a live server is safe.
+    #: Tests that create, change or delete data. On for the suite's own servers;
+    #: off for a server given by URL unless explicitly allowed, so aiming the
+    #: suite at a real library only reads from it.
     allow_destructive: bool = field(
-        default_factory=lambda: _flag("GRIMOIRE_ALLOW_DESTRUCTIVE", True)
+        default_factory=lambda: _flag("GRIMOIRE_ALLOW_DESTRUCTIVE", False)
     )
 
     @property

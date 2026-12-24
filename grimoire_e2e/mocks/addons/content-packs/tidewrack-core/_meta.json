@@ -1,0 +1,11 @@
+{
+  "pack_id": "tidewrack-core",
+  "schema_id": "diver",
+  "name": "Tidewrack Core",
+  "version": "1.0.0",
+  "description": "Callings and knacks for Tidewrack divers.",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Written for the Grimoire e2e suite.",
+  "source": "core"
+}

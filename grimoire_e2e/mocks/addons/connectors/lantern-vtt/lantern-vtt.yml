@@ -1,0 +1,85 @@
+id: lantern-vtt
+name: Lantern VTT
+version: 1.0.0
+kind: connector
+homepage: https://vtt.e2e.test
+description: Sends maps, tokens, audio, handouts and characters to a made-up tabletop.
+author: e2e
+
+connector:
+  address:
+    label: Lantern VTT address
+    placeholder: https://vtt.example.com
+  auth:
+    header: X-API-Key
+    label: API key
+    help: Made on your profile page.
+    help_url: /profile
+    pattern: 'lantern_[a-z0-9_]{8,}'
+  test:
+    path: /api/campaigns
+  error_message: $.message
+  targets:
+    campaign:
+      label: Campaign
+      path: /api/campaigns
+      list: "$.campaigns[?(@.role == 'GM')]"
+
+  sends:
+    map:
+      targets: { campaign: required }
+      options:
+        grid_size:
+          label: Pixels per square
+          type: number
+          default: 70
+          min: 10
+          max: 500
+      steps:
+        - method: POST
+          path: /api/items/map/{targets.campaign}
+          multipart:
+            file: '{files.uvtt}'
+            name: '{item.name}'
+            grid: '{options.grid_size}'
+      link: '{address}/campaigns/{targets.campaign}'
+    token:
+      targets: { campaign: optional }
+      steps:
+        - method: POST
+          path: /api/items/token
+          multipart:
+            file: '{files.image}'
+            name: '{item.name}'
+    audio:
+      targets: { campaign: optional }
+      steps:
+        - method: POST
+          path: /api/items/audio
+          multipart:
+            file: '{files.audio}'
+            name: '{item.name}'
+    handout:
+      targets: { campaign: required }
+      steps:
+        - method: POST
+          path: /api/items/handout/{targets.campaign}
+          json: { name: '{item.name}', content: '{item.markdown}' }
+          save: { id: $.item.id }
+      remember: '{saved.id}'
+      update:
+        - method: PUT
+          path: /api/items/handout/{remote.id}
+          json: { name: '{item.name}', content: '{item.markdown}' }
+    character:
+      targets: { campaign: optional }
+      steps:
+        - method: POST
+          path: /api/items/character
+          json: { name: '{item.name}', sections: '{item.sections}' }
+          save: { id: $.item.id }
+      remember: '{saved.id}'
+      update:
+        - method: PUT
+          path: /api/items/character/{remote.id}
+          json: { name: '{item.name}', sections: '{item.sections}' }

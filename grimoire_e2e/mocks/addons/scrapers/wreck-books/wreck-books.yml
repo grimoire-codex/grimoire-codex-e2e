@@ -1,0 +1,31 @@
+id: wreck-books
+name: Wreck Registry Books
+version: 1.0.0
+kind: scraper
+target: book
+homepage: https://catalogue.e2e.test
+description: Book details from a made-up catalogue.
+author: e2e
+attribution: Data from the Wreck Registry
+
+source:
+  url: http://catalogue.e2e.test/books.json
+  format: json
+  cache_ttl: 0
+
+records:
+  root: "$"
+
+search:
+  fields:
+    - { field: name, weight: 1.0, strategy: fuzzy }
+  min_score: 0.5
+  label: { template: "{name} ({year})" }
+  identity: { template: "{name}", transform: slugify }
+
+map:
+  title: { from: name }
+  description: { from: summary }
+  authors: { from: authors }
+  publisher: { from: publisher }
+  year: { from: year }

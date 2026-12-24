@@ -1,32 +1,19 @@
 #!/usr/bin/env python3
-"""Seed a Grimoire instance's library over the API, then index it.
+"""Put the mock library on a server that is already running, over the API.
 
-The content-dependent tests (systems, books, the reader, maps, …) skip when the
-target has an empty library. This fills it, entirely through the HTTP API, so
-it works the same against the standing test server and a throwaway local one:
+Only needed for `--base-url` runs: servers the suite starts itself come with
+the library in place.
 
-    python3 scripts/seed_library.py                   # the fixture cache, else a sample
-    python3 scripts/seed_library.py --source sample   # just one generated PDF
+    python3 scripts/seed_library.py --base-url http://localhost:9481
 
-`--source cache` uploads the tree `fetch_fixtures.py` mirrored into
-`.fixture-cache/` — a realistic library of several gigabytes. Folders are
-recreated top-down with the markers the source declared (container kinds, the
-singleton system-agnostic / one-page shelves, NSFW, token frames), so the
-scanner reads the same structure the source server does.
-
-Re-running is cheap: files already on the server at the same size are skipped,
-and nothing is ever overwritten. Needs an admin account and a writable library,
-and refuses to run with GRIMOIRE_ALLOW_DESTRUCTIVE=0.
-
-The layout matters: Grimoire's scanner expects
-``<collection>/<GameSystem>/<Category>/<Book>.pdf``, where the top-level
-collection is one of `books`, `maps`, `tokens`, `audio` or `models`. A file
-dropped one level up is silently not indexed.
+Files the server already has at the same size are skipped and nothing is ever
+overwritten, so it is safe to run again. It needs an admin account and a
+writable library, and because it writes to that library it will not start
+without GRIMOIRE_ALLOW_DESTRUCTIVE=1.
 """
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import pathlib
 import sys
@@ -39,26 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from grimoire_e2e import ApiClient, ApiError, admin_client  # noqa: E402
 from grimoire_e2e.config import Settings  # noqa: E402
-
-REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_CACHE = pathlib.Path(os.environ.get("GRIMOIRE_FIXTURE_CACHE", REPO_ROOT / ".fixture-cache"))
-
-SAMPLE_PATH = "books/Test System/Rulebooks/Sample Rulebook.pdf"
-
-
-def write_sample_pdf(target: pathlib.Path, pages: int = 3) -> None:
-    try:
-        import fitz  # PyMuPDF — already a backend dependency
-    except ImportError:
-        sys.exit("PyMuPDF is required to generate the sample PDF: pip install pymupdf")
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-    doc = fitz.open()
-    for i in range(pages):
-        page = doc.new_page()
-        page.insert_text((72, 100), f"Sample Rulebook — page {i + 1}", fontsize=20)
-    doc.save(str(target))
-    doc.close()
+from grimoire_e2e.mockdata import FOLDER_MARKERS, build_library  # noqa: E402
 
 
 class RemoteTree:
@@ -202,74 +170,47 @@ def upload_all(
     return len(todo) - len(failures), skipped, failures
 
 
-def resolve_source(
-    source: str, cache: pathlib.Path
-) -> tuple[pathlib.Path, dict[str, dict], Optional[tempfile.TemporaryDirectory]]:
-    """The library tree to upload, its folder markers, and any temp dir to clean up."""
-    library = cache / "library"
-    has_cache = library.is_dir() and any(library.iterdir())
-    if source == "cache" and not has_cache:
-        sys.exit(f"no fixture cache at {library}; run scripts/fetch_fixtures.py first")
-    if source in ("cache", "auto") and has_cache:
-        markers_file = cache / "folders.json"
-        markers = json.loads(markers_file.read_text()) if markers_file.exists() else {}
-        return library, markers, None
-
-    tmp = tempfile.TemporaryDirectory(prefix="grimoire-seed-")
-    root = pathlib.Path(tmp.name)
-    write_sample_pdf(root / SAMPLE_PATH)
-    print(f"seeding the generated sample ({SAMPLE_PATH})")
-    return root, {}, tmp
-
-
 def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(
-        "--source",
-        choices=("auto", "cache", "sample"),
-        default="auto",
-        help="cache: the fetched fixtures; sample: one generated PDF; auto: cache if present",
-    )
-    parser.add_argument("--cache", type=pathlib.Path, default=DEFAULT_CACHE)
+    parser.add_argument("--base-url", help="The server (default: GRIMOIRE_BASE_URL)")
     parser.add_argument("--jobs", type=int, default=4, help="Parallel uploads")
     parser.add_argument(
-        "--scan-timeout", type=int, default=3600, help="Seconds to wait for indexing"
+        "--scan-timeout", type=int, default=900, help="Seconds to wait for indexing"
     )
-    parser.add_argument("--no-scan", action="store_true", help="Upload but skip the rescan")
     args = parser.parse_args(argv)
+    if args.base_url:
+        os.environ["GRIMOIRE_BASE_URL"] = args.base_url
 
     settings = Settings()
+    if not settings.base_url:
+        sys.exit("which server? Pass --base-url or set GRIMOIRE_BASE_URL")
     if not settings.allow_destructive:
-        sys.exit("GRIMOIRE_ALLOW_DESTRUCTIVE=0: refusing to write to the library")
+        sys.exit("this writes to the server's library; GRIMOIRE_ALLOW_DESTRUCTIVE=1 allows it")
 
     api = admin_client(settings)
     if not api.library_writable():
         sys.exit(f"the library on {settings.base_url} is read-only; nothing can be seeded")
 
-    library, markers, tmp = resolve_source(args.source, args.cache)
-    try:
-        # The server kicks off its own library scan in a background thread at
-        # startup. Writing files while it walks the tree, or triggering a second
-        # scan, has both contending for SQLite's single writer, which stalls
-        # ordinary API requests long enough for the UI to fail to mount.
+    with tempfile.TemporaryDirectory(prefix="grimoire-seed-") as tmp:
+        library = pathlib.Path(tmp)
+        build_library(library)
+        # The server scans its library when it starts. Writing files while it
+        # walks the tree has both contending for SQLite's single writer.
         print(f"target: {settings.base_url}; waiting for any running scan to finish...")
         api.wait_for_scan(timeout=args.scan_timeout)
 
         tree = RemoteTree(api)
-        created = ensure_folders(api, tree, library, markers)
+        created = ensure_folders(api, tree, library, FOLDER_MARKERS)
         print(f"folders: {created} created")
         uploaded, skipped, failures = upload_all(settings, api.token, tree, library, args.jobs)
-    finally:
-        if tmp is not None:
-            tmp.cleanup()
 
     print(f"uploaded {uploaded}, skipped {skipped}, failed {len(failures)}")
 
-    if not args.no_scan and uploaded:
+    if uploaded:
         api.rescan()
-        print(f"scan started; waiting up to {args.scan_timeout}s...")
+        print("scanning...")
         status = api.wait_for_scan(timeout=args.scan_timeout)
         added = ", ".join(
             f"{kind} +{status.get(f'new_{kind}', 0)}"

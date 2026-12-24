@@ -40,6 +40,12 @@ def _chrome_options(settings: Settings) -> webdriver.ChromeOptions:
             "intl.accept_languages": LANGUAGE,
         },
     )
+    if settings.managed:
+        # The page asks for web fonts; a run should neither need nor wait for
+        # the internet.
+        opts.add_argument(
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"
+        )
     # Surfaced by BrowserLogs so a failing test can show console errors.
     opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
     return opts

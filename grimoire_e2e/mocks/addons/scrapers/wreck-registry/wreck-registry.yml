@@ -1,0 +1,30 @@
+id: wreck-registry
+name: Wreck Registry
+version: 1.0.0
+kind: scraper
+target: game-system
+homepage: https://catalogue.e2e.test
+description: System details from a made-up catalogue.
+author: e2e
+attribution: Data from the Wreck Registry
+
+source:
+  url: http://catalogue.e2e.test/systems.json
+  format: json
+  cache_ttl: 0
+
+records:
+  root: "$"
+
+search:
+  fields:
+    - { field: name, weight: 1.0, strategy: fuzzy }
+  min_score: 0.5
+  label: { template: "{name} ({year})" }
+  identity: { template: "{name}", transform: slugify }
+
+map:
+  description: { from: tagline }
+  publishers: { from: publisher, as: link_list }
+  year: { from: year }
+  genres: { from: genre, transform: titlecase }

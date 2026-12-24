@@ -48,6 +48,11 @@ class ApiClient:
         #: run or a long suite outlasts.
         self._credentials = credentials
 
+    @property
+    def cookies(self) -> requests.cookies.RequestsCookieJar:
+        """The session cookies this client's sign-in was given."""
+        return self._session.cookies
+
     # -- plumbing ---------------------------------------------------------
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
@@ -121,6 +126,9 @@ class ApiClient:
 
     def patch(self, path: str, **kwargs: Any) -> Any:
         return self._request("PATCH", path, **kwargs)
+
+    def put(self, path: str, **kwargs: Any) -> Any:
+        return self._request("PUT", path, **kwargs)
 
     def delete(self, path: str, **kwargs: Any) -> Any:
         return self._request("DELETE", path, **kwargs)
@@ -299,6 +307,13 @@ class ApiClient:
             headers={"Content-Type": body.content_type},
             timeout=timeout,
         )
+
+    # -- add-ons ----------------------------------------------------------
+
+    def use_addon_catalogue(self, index_url: str) -> None:
+        """Browse add-ons, themes, sheets, packs and screens from this index."""
+        self.patch("/addons/settings", json={"index_urls": [index_url]})
+        self.post("/addons/refresh")
 
     # -- scanning ---------------------------------------------------------
 

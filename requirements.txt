@@ -1,7 +1,11 @@
-# Standalone dependency set for the Selenium E2E suite.
-# Deliberately independent of the app's backend/requirements.txt so this
-# directory can be lifted into its own repository unchanged.
+# What the suite itself needs. The app under test runs with its own
+# interpreter and dependencies (see GRIMOIRE_PYTHON in the README).
 selenium>=4.51,<5
 pytest>=9.1
 pytest-xdist>=3.8
 requests>=2.34
+# The mock library and services.
+pymupdf>=2.3
+pillow>=13
+PyJWT[crypto]>=2.15
+PyYAML>=6.0

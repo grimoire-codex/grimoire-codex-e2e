@@ -1,0 +1,7 @@
+id: tavern
+name: Tavern
+version: 1.0.0
+kind: note-template
+category: Locations
+description: A place to hear rumours.
+author: e2e

@@ -1,0 +1,79 @@
+{
+  "id": "diver",
+  "name": "Tidewrack Diver",
+  "version": "1.0.0",
+  "system": "Tidewrack",
+  "description": "A salvage diver, with one field of every kind a sheet can hold.",
+  "author": "e2e",
+  "name_field": "hero_name",
+  "content_types": {
+    "calling": {
+      "label": "Calling",
+      "label_plural": "Callings",
+      "identity_field": "name",
+      "sort_default": ["name"],
+      "search_fields": ["name", "description"],
+      "filter_fields": ["berth"],
+      "compact_display": "berth {berth}",
+      "fields": {
+        "name": { "type": "text", "label": "Name" },
+        "berth": { "type": "text", "label": "Berth" },
+        "bonus": { "type": "number", "label": "Breath bonus" },
+        "description": { "type": "textarea", "label": "Description" }
+      }
+    },
+    "knack": {
+      "label": "Knack",
+      "label_plural": "Knacks",
+      "identity_field": "name",
+      "sort_default": ["name"],
+      "search_fields": ["name"],
+      "fields": {
+        "name": { "type": "text", "label": "Name" },
+        "cost": { "type": "number", "label": "Cost" },
+        "description": { "type": "textarea", "label": "Description" }
+      }
+    }
+  },
+  "fields": {
+    "hero_name": { "type": "text", "label": "Name" },
+    "calling": { "type": "content_ref", "label": "Calling", "content_type": "calling" },
+    "depth": { "type": "number", "label": "Depth", "min": 0, "max": 20, "default": 1 },
+    "breath": { "type": "number", "label": "Breath", "min": 0, "max": 30, "default": 10 },
+    "tethered": { "type": "checkbox", "label": "Tethered" },
+    "suit": {
+      "type": "select",
+      "label": "Suit",
+      "options": ["Canvas", "Brass", "Glass"]
+    },
+    "knacks": {
+      "type": "content_list",
+      "label": "Knacks",
+      "content_type": "knack",
+      "allow_freeform": true
+    },
+    "salvage": {
+      "type": "list",
+      "label": "Salvage",
+      "add_label": "Add salvage",
+      "columns": [
+        { "key": "name", "type": "text", "label": "Item", "flex": 3 },
+        { "key": "weight", "type": "number", "label": "Weight", "default": 1, "min": 0 }
+      ]
+    },
+    "notes": { "type": "textarea", "label": "Notes", "rows": 4 }
+  },
+  "computed": {
+    "pressure": { "formula": "depth * 2", "label": "Pressure" },
+    "load": { "formula": "sum_where(salvage, 'weight')", "label": "Load" }
+  },
+  "validators": [
+    { "rule": "breath >= pressure", "severity": "warning", "message": "Too deep for this breath." }
+  ],
+  "layout": [
+    { "title": "Diver", "fields": ["hero_name", "calling", "suit", "tethered"] },
+    { "title": "The Water", "fields": ["depth", "breath", "pressure"] },
+    { "title": "Hold", "fields": ["salvage", "load", "knacks"] },
+    { "title": "Notes", "fields": ["notes"] }
+  ]
+}

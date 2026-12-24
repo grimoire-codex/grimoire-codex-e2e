@@ -1,0 +1,18 @@
+id: tide-export
+name: Tide Export
+kind: character-importer
+version: 1.0.0
+description: Divers saved from a made-up character builder.
+homepage: https://builder.e2e.test
+author: e2e
+attribution: Tide Export (builder.e2e.test)
+
+importer:
+  sheet: diver
+  extensions: [.tide]
+  name: $.diver.name
+  fields:
+    hero_name: $.diver.name
+    depth: $.diver.depth
+    breath: $.diver.breath
+    notes: $.diver.notes

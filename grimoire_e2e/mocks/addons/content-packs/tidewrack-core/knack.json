@@ -1,0 +1,4 @@
+[
+  { "_id": "slow-heart", "name": "Slow Heart", "cost": 1, "description": "Spend half as much breath." },
+  { "_id": "wreck-sense", "name": "Wreck Sense", "cost": 2, "description": "You know which door is a mimic." }
+]

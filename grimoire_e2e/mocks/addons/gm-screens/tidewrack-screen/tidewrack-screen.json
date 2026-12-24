@@ -1,0 +1,16 @@
+{
+  "format": "grimoire://gm-screen/v1",
+  "id": "tidewrack-screen",
+  "name": "Tidewrack Screen",
+  "version": "1.0.0",
+  "system": "Tidewrack",
+  "description": "Pressure, the crew and a scratch note.",
+  "author": "e2e",
+  "panels": [
+    { "kind": "counter", "title": "Pressure", "x": 0, "y": 0, "w": 4, "h": 3,
+      "config": { "min": 0, "max": 12, "start": 0, "style": "pips", "resets": "" } },
+    { "kind": "party", "title": "Crew", "x": 4, "y": 0, "w": 8, "h": 5,
+      "config": { "stats": [], "include_inactive": false } },
+    { "kind": "scratch", "title": "Soundings", "x": 0, "y": 3, "w": 4, "h": 5 }
+  ]
+}

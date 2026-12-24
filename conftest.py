@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import os
 import pathlib
-from typing import Iterator
+import shutil
+import tempfile
+import warnings
+from typing import Callable, Iterator, Optional
 
 import pytest
 import requests
@@ -11,8 +14,21 @@ from selenium.webdriver.remote.webdriver import WebDriver
 
 from grimoire_e2e import ApiClient, admin_client, create_driver
 from grimoire_e2e.config import Settings
+from grimoire_e2e.mocks import MockServices
 from grimoire_e2e.pages import LoginPage, SetupPage
+from grimoire_e2e.server import (
+    GrimoireServer,
+    ServerError,
+    app_repo,
+    check_frontend,
+    clone_template,
+    prepare_template,
+)
 from grimoire_e2e.session import authenticate, clear_session
+
+#: Where the scanned template library and the servers' working directories live
+#: for this run. Set by the controlling process and inherited by xdist workers.
+RUN_DIR = "GRIMOIRE_E2E_RUN_DIR"
 
 
 # --------------------------------------------------------------------------
@@ -22,7 +38,17 @@ from grimoire_e2e.session import authenticate, clear_session
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("grimoire-e2e")
-    group.addoption("--base-url", default=None, help="Grimoire base URL to test against")
+    group.addoption(
+        "--base-url",
+        default=None,
+        help="Test a server that is already running instead of starting one",
+    )
+    group.addoption(
+        "--repo", default=None, help="Grimoire checkout to test (default: ../grimoire)"
+    )
+    group.addoption(
+        "--build", action="store_true", default=False, help="Build the frontend before testing"
+    )
     group.addoption("--browser", default=None, help="chrome (default) or firefox")
     group.addoption(
         "--headed",
@@ -30,26 +56,143 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Run with a visible browser window (default is headless)",
     )
+    group.addoption(
+        "--keep-servers",
+        action="store_true",
+        default=False,
+        help="Keep each server's database, library and log after the run",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    for option, variable in (
+        ("--base-url", "GRIMOIRE_BASE_URL"),
+        ("--repo", "GRIMOIRE_REPO"),
+        ("--browser", "GRIMOIRE_BROWSER"),
+    ):
+        if config.getoption(option):
+            os.environ[variable] = config.getoption(option)
+    if config.getoption("--headed"):
+        os.environ["GRIMOIRE_HEADLESS"] = "0"
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Write and scan the mock library once, before any worker needs a copy."""
+    config = session.config
+    if (
+        Settings().base_url
+        or hasattr(config, "workerinput")
+        or config.getoption("collectonly", default=False)
+    ):
+        return
+    run_dir = pathlib.Path(tempfile.mkdtemp(prefix="grimoire-e2e-"))
+    os.environ[RUN_DIR] = str(run_dir)
+    try:
+        repo = app_repo()
+        stale = check_frontend(repo, build=config.getoption("--build"))
+        print(f"\ntesting {repo}; preparing the mock library in {run_dir}")
+        if stale:
+            warnings.warn(stale, stacklevel=1)
+            print(f"WARNING: {stale}")
+        prepare_template(run_dir / "template")
+    except ServerError as exc:
+        pytest.exit(str(exc), returncode=3)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    run_dir = os.environ.get(RUN_DIR)
+    if not run_dir or hasattr(config, "workerinput"):
+        return
+    if config.getoption("--keep-servers"):
+        print(f"servers kept in {run_dir}")
+    else:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# The server under test
+# --------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="session")
-def settings(request: pytest.FixtureRequest) -> Settings:
-    """Run settings, with CLI flags overriding the environment."""
-    if request.config.getoption("--base-url"):
-        os.environ["GRIMOIRE_BASE_URL"] = request.config.getoption("--base-url")
-    if request.config.getoption("--browser"):
-        os.environ["GRIMOIRE_BROWSER"] = request.config.getoption("--browser")
-    if request.config.getoption("--headed"):
-        os.environ["GRIMOIRE_HEADLESS"] = "0"
+def mocks() -> Iterator[MockServices]:
+    """The mock add-on catalogue, GrimoireCodexDB, OIDC provider and tabletop.
 
-    # Settings snapshot the environment at construction, so rebuild after the
-    # overrides above rather than using the import-time instance.
+    Only a server the suite started is wired up to them, so depend on
+    `managed_server` too in a test that needs Grimoire to talk to one.
+    """
+    services = MockServices().start()
+    try:
+        yield services
+    finally:
+        services.stop()
+
+
+@pytest.fixture(scope="session")
+def _worker_server(
+    request: pytest.FixtureRequest, mocks: MockServices
+) -> Iterator[Optional[GrimoireServer]]:
+    """This worker's own server, or None when testing one given by URL."""
+    if Settings().base_url:
+        yield None
+        return
+    run_dir = pathlib.Path(os.environ[RUN_DIR])
+    workdir = run_dir / os.environ.get("PYTEST_XDIST_WORKER", "main")
+    workdir.mkdir()
+    clone_template(run_dir / "template", workdir)
+    server = GrimoireServer(workdir, mocks)
+    try:
+        server.start()
+        api = server.admin()
+        api.wait_for_scan(timeout=300)
+        api.use_addon_catalogue(mocks.url("/addons/index.json"))
+        yield server
+    finally:
+        server.stop()
+
+
+@pytest.fixture(scope="session")
+def settings(_worker_server: Optional[GrimoireServer]) -> Settings:
+    """Run settings, aimed at the server under test."""
+    if _worker_server is not None:
+        return _worker_server.settings()
     return Settings()
 
 
-# --------------------------------------------------------------------------
-# Server readiness
-# --------------------------------------------------------------------------
+@pytest.fixture
+def managed_server(_worker_server: Optional[GrimoireServer]) -> GrimoireServer:
+    """This worker's server, for a test that needs its files or its mocks."""
+    if _worker_server is None:
+        pytest.skip("needs a server the suite started itself")
+    return _worker_server
+
+
+@pytest.fixture
+def launch(
+    managed_server: GrimoireServer, mocks: MockServices, tmp_path: pathlib.Path
+) -> Iterator[Callable[..., GrimoireServer]]:
+    """Start an extra server, for tests that need one configured differently.
+
+    `launch(env={"MCP_ENABLED": "true"})` gives a server with the scanned mock
+    library and the usual admin account; `launch(empty=True)` one that has never
+    been set up.
+    """
+    started: list[GrimoireServer] = []
+
+    def _launch(env: Optional[dict[str, str]] = None, empty: bool = False) -> GrimoireServer:
+        workdir = tmp_path / f"server{len(started)}"
+        workdir.mkdir()
+        if not empty:
+            clone_template(pathlib.Path(os.environ[RUN_DIR]) / "template", workdir)
+        server = GrimoireServer(workdir, mocks, env)
+        started.append(server)
+        return server.start()
+
+    try:
+        yield _launch
+    finally:
+        for server in started:
+            server.stop()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -63,12 +206,7 @@ def require_server(settings: Settings) -> None:
         resp = requests.get(f"{settings.api_url}/health", timeout=10)
         resp.raise_for_status()
     except Exception as exc:  # noqa: BLE001 - reported verbatim to the user
-        pytest.exit(
-            f"No Grimoire server at {settings.base_url} ({exc}).\n"
-            "Start one with:  uvicorn backend.main:app --port 9481\n"
-            "or point the suite elsewhere with GRIMOIRE_BASE_URL / --base-url.",
-            returncode=3,
-        )
+        pytest.exit(f"No Grimoire server at {settings.base_url} ({exc}).", returncode=3)
 
 
 # --------------------------------------------------------------------------
@@ -92,20 +230,18 @@ def admin_credentials(settings: Settings, api: ApiClient) -> tuple[str, str]:
 def destructive(settings: Settings) -> None:
     """Marker fixture for tests that write or delete data.
 
-    Depend on it from any test that mutates state; runs against an environment
-    with GRIMOIRE_ALLOW_DESTRUCTIVE=0 will skip those tests instead of touching
-    real data.
+    Depend on it from any test that mutates state. Against a server given by
+    URL those tests are skipped unless GRIMOIRE_ALLOW_DESTRUCTIVE=1 says its data
+    may be changed.
     """
     if not settings.allow_destructive:
-        pytest.skip("destructive tests disabled (GRIMOIRE_ALLOW_DESTRUCTIVE=0)")
+        pytest.skip("this server's data may not be changed (GRIMOIRE_ALLOW_DESTRUCTIVE=1 allows it)")
 
 
-@pytest.fixture
-def temp_user(api: ApiClient, destructive: None) -> Iterator[dict]:
-    """A throwaway player account, removed after the test."""
-    username = "e2e_temp_player"
+def _temp_account(api: ApiClient, role: str) -> Iterator[dict]:
+    username = f"e2e_temp_{role}"
     password = "e2e-temp-password-123"
-    user = api.ensure_user(username, password, role="player")
+    user = api.ensure_user(username, password, role=role)
     user["password"] = password
     try:
         yield user
@@ -113,6 +249,18 @@ def temp_user(api: ApiClient, destructive: None) -> Iterator[dict]:
         existing = api.find_user(username)
         if existing:
             api.delete_user(existing["id"])
+
+
+@pytest.fixture
+def temp_user(api: ApiClient, destructive: None) -> Iterator[dict]:
+    """A throwaway player account, removed after the test."""
+    yield from _temp_account(api, "player")
+
+
+@pytest.fixture
+def temp_gm(api: ApiClient, destructive: None) -> Iterator[dict]:
+    """A throwaway GM account, removed after the test."""
+    yield from _temp_account(api, "gm")
 
 
 # --------------------------------------------------------------------------
@@ -151,16 +299,16 @@ def setup_page(driver: WebDriver, settings: Settings) -> SetupPage:
 
 
 @pytest.fixture
-def as_admin(driver: WebDriver, settings: Settings, api: ApiClient) -> LoginPage:
+def as_admin(
+    driver: WebDriver, settings: Settings, admin_credentials: tuple[str, str]
+) -> LoginPage:
     """A browser already logged in as admin, sitting on the app shell.
 
-    Injects the session token rather than driving the login form: the auth
-    endpoints are rate-limited (default 10/minute), and a suite that logs in
-    through the UI for every test trips that limit mid-run. Tests that are
-    specifically about the login flow use `login_page` and the real form.
+    Signs in over the API rather than driving the login form, which is slower
+    and only of interest to the tests about it (they use `login_page`).
     """
     page = LoginPage(driver, settings)
-    authenticate(driver, settings, api.token, landing="/library")
+    authenticate(driver, settings, admin_credentials, landing="/library")
     # Slow budget: the first authenticated load against a cold server pays for
     # process warm-up on top of the usual render.
     page.wait_for_app_shell(timeout=settings.slow_timeout)
@@ -168,14 +316,12 @@ def as_admin(driver: WebDriver, settings: Settings, api: ApiClient) -> LoginPage
 
 
 @pytest.fixture
-def as_user(driver: WebDriver, settings: Settings) -> "callable":
-    """Factory: log the browser in as an arbitrary user via their own token."""
+def as_user(driver: WebDriver, settings: Settings) -> Callable[..., LoginPage]:
+    """Factory: sign the browser in as an arbitrary user."""
 
     def _login(username: str, password: str, landing: str = "/library") -> LoginPage:
-        client = ApiClient(settings)
-        client.login(username, password)
         page = LoginPage(driver, settings)
-        authenticate(driver, settings, client.token, landing=landing)
+        authenticate(driver, settings, (username, password), landing=landing)
         page.wait_for_app_shell(timeout=settings.slow_timeout)
         return page
 
@@ -195,9 +341,18 @@ def logged_out(driver: WebDriver, settings: Settings) -> None:
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
-    """Record each phase's result so fixtures can see whether the test failed."""
+    """Record each phase's result so fixtures can see whether the test failed.
+
+    A skip on a server the suite started is turned into a failure. There the
+    library, accounts and mock services are all known, so "nothing to test with"
+    means the mock library or the test is wrong, and a skip would hide it.
+    """
     outcome = yield
     report = outcome.get_result()
+    if report.skipped and not hasattr(report, "wasxfail") and not Settings().base_url:
+        reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
+        report.outcome = "failed"
+        report.longrepr = f"nothing may skip on the suite's own server, but this did: {reason}"
     setattr(item, f"report_{report.when}", report)
 
 

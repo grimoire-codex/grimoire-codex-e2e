@@ -1,0 +1,5 @@
+[
+  { "_id": "bellwright", "name": "Bellwright", "berth": "Fore", "bonus": 2, "description": "Keeps the diving bell sound." },
+  { "_id": "eel-singer", "name": "Eel Singer", "berth": "Aft", "bonus": 1, "description": "Hums, and the eels answer." },
+  { "_id": "lamp-warden", "name": "Lamp Warden", "berth": "Fore", "bonus": 3, "description": "Carries the last light down." }
+]
