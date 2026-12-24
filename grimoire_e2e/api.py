@@ -31,6 +31,10 @@ class ApiError(RuntimeError):
 _NO_REAUTH = frozenset({"/auth/login", "/auth/setup"})
 
 
+class ReadOnlyServer(RuntimeError):
+    """A test tried to change a server it was only allowed to read."""
+
+
 class ApiClient:
     """Authenticated (or anonymous) access to `/api`."""
 
@@ -56,6 +60,13 @@ class ApiClient:
     # -- plumbing ---------------------------------------------------------
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        # The last line of defence for a real server: tests that write are skipped
+        # there, and one that forgot to say it writes is stopped here.
+        if method != "GET" and path not in _NO_REAUTH and not self._settings.allow_destructive:
+            raise ReadOnlyServer(
+                f"{method} {path} would change {self._settings.base_url}, which may only be read. "
+                "The test needs the `destructive` fixture."
+            )
         url = f"{self._settings.api_url}{path}"
         headers = dict(kwargs.pop("headers", {}))
         # Ordinary calls get the short default; an upload of a large rulebook

@@ -13,11 +13,19 @@ from dataclasses import dataclass, field
 #: would otherwise export every time.
 ENV_FILE = pathlib.Path(__file__).resolve().parent.parent / ".env"
 
+#: Not read from that file: which server to aim at, and leave to change its data,
+#: are decided for each run. A line forgotten in `.env` once sent a full run to
+#: somebody's real server.
+PER_RUN = ("GRIMOIRE_BASE_URL", "GRIMOIRE_ALLOW_DESTRUCTIVE")
+
+#: Which of those the file sets, so the run can say they were ignored.
+ignored_in_env_file: list[str] = []
+
 
 def _load_env_file(path: pathlib.Path = ENV_FILE) -> None:
     """Fill unset environment variables from `.env`.
 
-    The real environment always wins, so a one-off `GRIMOIRE_BASE_URL=... pytest`
+    The real environment always wins, so a one-off `GRIMOIRE_BROWSER=... pytest`
     still overrides whatever the file says.
     """
     if not path.is_file():
@@ -27,6 +35,9 @@ def _load_env_file(path: pathlib.Path = ENV_FILE) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
+        if key.strip() in PER_RUN:
+            ignored_in_env_file.append(key.strip())
+            continue
         os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 

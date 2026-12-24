@@ -13,7 +13,7 @@ import requests
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from grimoire_e2e import ApiClient, admin_client, create_driver
-from grimoire_e2e.config import Settings
+from grimoire_e2e.config import Settings, ignored_in_env_file
 from grimoire_e2e.mocks import MockServices
 from grimoire_e2e.pages import LoginPage, SetupPage
 from grimoire_e2e.server import (
@@ -30,6 +30,8 @@ from grimoire_e2e.session import authenticate, clear_session
 #: Where the scanned template library and the servers' working directories live
 #: for this run. Set by the controlling process and inherited by xdist workers.
 RUN_DIR = "GRIMOIRE_E2E_RUN_DIR"
+
+READ_ONLY = "this server's data may not be changed (see GRIMOIRE_ALLOW_DESTRUCTIVE)"
 
 
 # --------------------------------------------------------------------------
@@ -80,11 +82,14 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Write and scan the mock library once, before any worker needs a copy."""
     config = session.config
-    if (
-        Settings().base_url
-        or hasattr(config, "workerinput")
-        or config.getoption("collectonly", default=False)
-    ):
+    if hasattr(config, "workerinput") or config.getoption("collectonly", default=False):
+        return
+    if ignored_in_env_file:
+        print(f"\nignoring {', '.join(ignored_in_env_file)} in .env: set it for each run instead")
+    given = Settings()
+    if given.base_url:
+        may = "MAY CHANGE ITS DATA" if given.allow_destructive else "reading only"
+        print(f"\ntesting the server at {given.base_url} ({may})")
         return
     run_dir = pathlib.Path(tempfile.mkdtemp(prefix="grimoire-e2e-"))
     os.environ[RUN_DIR] = str(run_dir)
@@ -197,6 +202,23 @@ def launch(
             server.stop()
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Skip a test that may not run on a server given by URL before any fixture does.
+
+    Left to the fixtures, others can be set up ahead of `destructive`, and what
+    they clean up afterwards belongs to somebody.
+    """
+    given = Settings()
+    if not given.base_url:
+        return
+    needs = set(getattr(item, "fixturenames", ()))
+    if "managed_server" in needs:
+        pytest.skip("needs a server the suite started itself")
+    if "destructive" in needs and not given.allow_destructive:
+        pytest.skip(READ_ONLY)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def require_server(settings: Settings) -> None:
     """Fail the whole run immediately if nothing is serving the base URL.
@@ -237,7 +259,7 @@ def destructive(settings: Settings) -> None:
     may be changed.
     """
     if not settings.allow_destructive:
-        pytest.skip("this server's data may not be changed (see GRIMOIRE_ALLOW_DESTRUCTIVE)")
+        pytest.skip(READ_ONLY)
 
 
 def _temp_account(api: ApiClient, role: str) -> Iterator[dict]:

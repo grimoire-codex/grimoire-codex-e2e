@@ -84,7 +84,9 @@ docker run --rm -d -p 9481:9481 -e RATE_LIMIT_ENABLED=false -v "$(mktemp -d):/li
 ## Configuration
 
 Every setting is an environment variable, and can go in a gitignored `.env` at
-the repo root. The real environment wins over the file.
+the repo root. The real environment wins over the file. The exceptions are
+`GRIMOIRE_BASE_URL` and `GRIMOIRE_ALLOW_DESTRUCTIVE`, which are ignored there: a
+run should only reach a server you named for it.
 
 | Variable                     | Default             | Meaning                                                       |
 | ---------------------------- | ------------------- | ------------------------------------------------------------- |

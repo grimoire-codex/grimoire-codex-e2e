@@ -102,7 +102,7 @@ def _berths(client: ApiClient, ruleset: dict) -> list[tuple[str, str]]:
 
 
 @pytest.fixture
-def packs_cleared(api: ApiClient) -> Iterator[None]:
+def packs_cleared(api: ApiClient, destructive: None) -> Iterator[None]:
     yield
     for pack in api.get("/content/packs")["packs"]:
         api.delete(f"/rulesets/packs/{pack['pack_id']}")
