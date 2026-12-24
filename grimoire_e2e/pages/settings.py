@@ -116,9 +116,14 @@ class SettingsPage(BasePage):
         return bool(self.section(section_id).find_elements(*locator))
 
     def click_within(self, section_id: str, locator: waits.Locator) -> None:
+        seen: list = [None]
+
         def ready(_driver):
+            # Sections above fill in as they load and push this one down, so a
+            # click aimed too early lands beside the button.
             element = self.within(section_id, locator)
-            return element if element.is_enabled() else None
+            before, seen[0] = seen[0], element.rect
+            return element if element.is_enabled() and element.rect == before else None
 
         waits.retrying(
             lambda: waits.wait_for(
