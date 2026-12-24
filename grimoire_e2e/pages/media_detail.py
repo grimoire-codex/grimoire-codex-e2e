@@ -207,8 +207,7 @@ class MediaDetailPage(BasePage):
         self._edit_tags(label_key).send_keys(tag, Keys.ENTER)
 
         def listed(driver) -> bool:
-            # Saving currently closes the editor (see the xfail in
-            # test_media_detail.py); Done is there to click if it stays open.
+            # The editor stays open after a save, so more can be added; Done closes it.
             for done in driver.find_elements(*L.button("common.done")):
                 done.click()
             return tag in self.tags(label_key)

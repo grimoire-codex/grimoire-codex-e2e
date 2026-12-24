@@ -18,7 +18,6 @@ import uuid
 from typing import Iterator
 
 import pytest
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.remote.webdriver import WebDriver
@@ -608,38 +607,8 @@ def test_a_gm_edits_and_selects(
     page = _open(driver, settings, shelf_system)
     assert page.has(SystemDetailPage.EDIT)
     assert page.bar.has_select_mode()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="A GM is shown Rescan on a system's page (isEditor in SystemDetailView.tsx), but"
-    " POST /rescan is for admins (routers/library/core.py) and RescanButton.tsx swallows the"
-    " 403, so choosing it does nothing and says nothing. If the button goes away for GMs,"
-    " assert that instead.",
-)
-def test_a_gm_can_rescan_a_system(
-    unwatched: None,
-    driver: WebDriver,
-    settings: Settings,
-    api: ApiClient,
-    managed_server: GrimoireServer,
-    temp_gm: dict,
-    as_user,
-    destructive: None,
-) -> None:
-    name = unique("GM rescan")
-    with temporary_system(api, managed_server, name) as system:
-        as_user(temp_gm["username"], temp_gm["password"])
-        page = _open(driver, settings, system)
-        write_books(managed_server, f"books/{name}", {"Core/Found.txt": "Found by the rescan."})
-        dialog = page.open_rescan()
-        dialog.find_element(*L.button("rescan.modal.confirm")).click()
-        waits.wait_for(
-            driver,
-            lambda d: d.find_elements(*SystemDetailPage.SHOW_CHANGES),
-            message="the rescan found nothing new",
-        )
+    # Scanning the library is for admins.
+    assert not page.has(SystemDetailPage.RESCAN)
 
 
 def test_a_system_that_is_not_there(

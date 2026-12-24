@@ -161,14 +161,6 @@ def test_tagging_an_item(detail: tuple[MediaDetailPage, dict], new_tag: str) -> 
     assert new_tag in page.item_tag_names()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: each detail page's tag save handler (saveMapTags, saveTokenTags, ...) "
-        "ends with setEditing...(false), so adding one tag closes the editor. "
-        "InlineTagEditor is designed to stay open, saving each change, until Done."
-    ),
-)
 def test_the_tag_editor_stays_open_for_several_tags(
     detail: tuple[MediaDetailPage, dict], new_tag: str
 ) -> None:
@@ -253,14 +245,6 @@ def test_a_player_can_look_at_an_item(
     assert not page.driver.find_elements("css selector", "input[id$='-is-explicit']")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: the detail pages offer players the tag editors (canEdit is hard-coded on "
-        "both TagSections, e.g. MapDetailView.tsx), but saving tags needs a GM or admin "
-        "(require_gm_or_admin in backend/routers/maps/core.py), so it always fails."
-    ),
-)
 def test_a_player_is_not_offered_the_tag_editors(
     players_page: MediaDetailPage, kind: str
 ) -> None:
@@ -337,14 +321,6 @@ def test_a_pdf_map_turns_its_pages(maps: MapDetailPage, api: ApiClient) -> None:
     maps.wait_for_page(1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: MapDetailView.tsx always runs useImageGestures, whose arrow keys go to the "
-        "next map (hooks/useArrowKeyNavigation.ts), and MapPdfViewer.tsx listens for the same "
-        "keys to turn the page. Both act, so Right leaves a PDF map instead of turning it."
-    ),
-)
 def test_the_arrow_keys_turn_the_pages_of_a_pdf_map(maps: MapDetailPage, api: ApiClient) -> None:
     item = media_named(api, "maps", "Hex Atlas.pdf")
     _open(maps, item)

@@ -173,12 +173,6 @@ def test_a_limit_on_upload_size_is_kept(access: SettingsPage, api: ApiClient) ->
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GET /settings leaves the upload settings out (to_typed in "
-    "backend/services/app_settings.py:199), and CampaignUploadsSection.tsx:36 reads them "
-    "from there, so the section always loads as 'uploads on, no limits'",
-)
 def test_the_upload_settings_are_shown_again_after_a_reload(
     access: SettingsPage, api: ApiClient
 ) -> None:

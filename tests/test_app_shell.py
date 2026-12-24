@@ -215,11 +215,6 @@ def test_an_army_or_league_that_does_not_exist(
     waits.wait_for(driver, lambda d: as_admin.has_text("not found"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AppShell.tsx's routes for a signed-in user have no '*' route (the two guest "
-    "blocks do), so an address the app does not know shows an empty page",
-)
 def test_an_address_the_app_does_not_know(
     as_admin: LoginPage, driver: WebDriver, settings: Settings
 ) -> None:

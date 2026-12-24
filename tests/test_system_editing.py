@@ -15,7 +15,6 @@ import shutil
 from typing import Iterator
 
 import pytest
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
@@ -192,13 +191,6 @@ def tidewrack(api: ApiClient, managed_server: GrimoireServer) -> Iterator[dict]:
     managed_server.put_back("game_systems", system["id"], cover_book_id=None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="A system's own editor never offers its books as covers: the page loads the system"
-    " with include_books=false (useShelf.ts), so SystemEditor gives CoverPicker an empty list"
-    " and it draws nothing. The bulk editor, which fetches the books, does offer them.",
-)
 def test_the_editor_offers_the_systems_books_as_covers(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, tidewrack: dict
 ) -> None:
@@ -249,13 +241,6 @@ def test_one_of_its_books_can_be_the_cover(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="A chosen cover cannot be cleared again: the form sends cover_book_id null, and"
-    " update_system and bulk_update_systems (routers/systems/core.py) drop every null with"
-    " model_dump(exclude_none=True), so the save succeeds and changes nothing.",
-)
 def test_a_chosen_cover_can_be_cleared(
     as_admin: LoginPage,
     driver: WebDriver,
@@ -287,12 +272,6 @@ def test_a_chosen_cover_can_be_cleared(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="A year cannot be taken off again: the form sends null for an empty year, which"
-    " update_system (routers/systems/core.py) drops with model_dump(exclude_none=True).",
-)
 def test_a_year_can_be_taken_off_again(editor: SystemEditor, api: ApiClient, system: dict) -> None:
     editor.set_field("system-field-year", "2019")
     editor.save()
@@ -613,14 +592,6 @@ def test_a_system_left_empty_can_be_deleted(
         assert gone.value.status == 404
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="Delete system is hidden while a system's only books are missing from the disk."
-    " SystemEditor.tsx asks for a book_count of 0, and the summary (routers/systems/core.py)"
-    " counts missing books, though DELETE /systems/{id} accepts such a system and"
-    " docs/file-management.md says it stays with 0 books and can be removed here.",
-)
 def test_a_system_whose_folder_is_gone_can_be_deleted(
     editor: SystemEditor, api: ApiClient, managed_server: GrimoireServer, system: dict
 ) -> None:

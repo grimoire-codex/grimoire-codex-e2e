@@ -66,12 +66,6 @@ def _html(driver: WebDriver, attribute: str) -> str:
     return driver.find_element(By.TAG_NAME, "html").get_attribute(attribute) or ""
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="<html lang> is fixed to 'en' in frontend/index.html:2 and nothing changes it, so "
-    "a screen reader pronounces every other language as English",
-)
 def test_the_page_says_which_language_it_is_in(preferences: SettingsPage) -> None:
     Select(waits.visible(preferences.driver, (By.ID, "language-select"))).select_by_value("de-DE")
     waits.text_in(
@@ -276,11 +270,6 @@ def test_the_default_view_applies_to_the_library(preferences: SettingsPage) -> N
     assert library.bar.view_mode() == "list"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Settings > Preferences > Sort order is saved as `librarySort` "
-    "(LibrarySection.tsx:61) but nothing reads it, so the library stays A to Z",
-)
 def test_the_sort_order_applies_to_the_library(preferences: SettingsPage) -> None:
     library = LibraryPage(preferences.driver, preferences.settings)
     preferences.pick_segment("library-sort-label", "Z → A")

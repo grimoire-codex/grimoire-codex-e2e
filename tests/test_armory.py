@@ -133,13 +133,6 @@ def test_an_empty_armory_explains_itself_and_is_only_offered_to_an_admin(
     assert not page.has(page.nav_locator("/armory"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: LibraryView's screen-reader h1 is always nav.library, so the armory "
-        "page announces itself as 'Library'."
-    ),
-)
 def test_the_page_heading_names_the_armory(armory: ArmoryPage) -> None:
     heading = armory.driver.find_element(By.CSS_SELECTOR, "main h1")
     assert heading.get_attribute("textContent") == t("nav.armory")

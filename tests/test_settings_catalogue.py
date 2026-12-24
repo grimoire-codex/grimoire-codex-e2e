@@ -150,13 +150,6 @@ def test_a_licence_a_system_uses_is_only_removed_when_you_insist(
         managed_server.put_back("game_systems", system["id"], cover_book_id=None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="The warning says removing an entry in use detaches it from what uses it, but "
-    "delete_license (backend/routers/lookups/core.py:230) only drops the list entry and "
-    "the system keeps the name. The other lists are removed the same way",
-)
 def test_removing_a_licence_in_use_detaches_it(
     entry: str, catalogue: SettingsPage, api: ApiClient
 ) -> None:

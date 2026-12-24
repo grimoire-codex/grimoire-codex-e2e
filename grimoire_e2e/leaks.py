@@ -67,9 +67,11 @@ def differences(before: Snapshot, after: Snapshot) -> list[str]:
         if old == new:
             continue
         name = "/".join(key)
-        if old is None and key[0] in ("app_settings", "tags"):
-            # For settings, see _SETTINGS. A tag nothing carries is not shown
-            # anywhere, and one that something carries has a row for that too.
+        if old is None and key[0] == "app_settings":  # See _SETTINGS.
+            continue
+        if key[0] == "tags" and (old is None or new is None):
+            # A tag nothing carries is not shown anywhere, and a cleanup clears it
+            # out. One that something carries has a row for that too.
             continue
         if old is None or new is None:
             verb = "added" if old is None else "removed"

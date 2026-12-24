@@ -441,14 +441,6 @@ def test_bulk_editing_maps_together(
     page.wait_for_cards(_item(api, "maps", n)["id"] for n in ("Bell Tower.jpg", "Kelp Garden.jpg"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: the bulk editor's Grid size is saved but never comes back. GET /maps lists no "
-        "grid_size (MapOut in backend/routers/maps/_schemas.py), which is what the editor fills "
-        "the field from, so it opens empty again; no page shows the value either."
-    ),
-)
 def test_a_bulk_edited_grid_size_comes_back(maps: GalleryPage, original_maps: None) -> None:
     dialog = _bulk_edit_two(maps)
     dialog.set_field("gridSize", "24x18")

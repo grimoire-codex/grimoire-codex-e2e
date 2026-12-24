@@ -290,15 +290,6 @@ def test_renaming_overwriting_and_deleting_a_playlist(
     assert renamed not in _open_saved_sets(gallery).names()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: AudioQueuePanel.tsx and AudioSetsModal.tsx each fetch the saved sets for "
-        "themselves (hooks/useAudioSets.ts), so with the queue open, a set renamed or deleted "
-        "under Saved sets keeps its old name there. Saving the queue under the new name "
-        "replaces that set without the warning."
-    ),
-)
 def test_replacing_a_playlist_renamed_a_moment_ago_is_warned_about(
     album: AudioPlayerBar, gallery: GalleryPage, set_name: str
 ) -> None:

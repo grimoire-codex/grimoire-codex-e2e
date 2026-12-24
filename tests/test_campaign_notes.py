@@ -322,13 +322,6 @@ def test_an_archived_campaigns_notes_can_still_be_read(
     assert not notes.has(L.button("wiki.templates"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="an archived campaign's notes still offer New Page, Edit and Delete, which the "
-    "server then refuses with a 409: can_edit/can_delete in backend/routers/campaigns/wiki.py "
-    "leave out the campaign's lock, and WikiSidebarHeader never looks at it",
-)
 def test_an_archived_campaigns_notes_offer_no_changes(
     campaign: dict, add_page, api: ApiClient, as_admin: LoginPage, driver: WebDriver,
     settings: Settings,

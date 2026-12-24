@@ -16,7 +16,6 @@ from typing import Callable, Iterator
 import pymupdf
 import pytest
 from PIL import Image
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 from selenium.webdriver.common.by import By
@@ -270,14 +269,6 @@ def test_letters_open_and_close_the_panels(reader: BookReaderPage, book: dict) -
         reader.wait_sidebar_closed()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: the shortcut list says Esc closes panels, but ReaderView's Escape only "
-        "closes the shortcut list itself; a side panel stays open."
-    ),
-)
 def test_escape_closes_the_open_panel(reader: BookReaderPage, book: dict) -> None:
     reader.open_book(book["id"])
     reader.wait_for_page(1)

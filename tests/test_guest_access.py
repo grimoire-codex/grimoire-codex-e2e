@@ -314,13 +314,6 @@ def test_the_message_to_send_a_guest(
     assert re.search(rf"https?://\S+{guest['guest_code']}", text), text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="the share dialog is drawn outside the Guests popover, which takes a press in it "
-    "for one outside and closes (AnchoredPopover.tsx onDoc), taking the dialog along before "
-    "the click lands: none of its buttons work with a mouse",
-)
 def test_copying_the_message_leaves_the_dialog_open(
     guest: dict, campaign: dict, as_admin: LoginPage, driver: WebDriver, settings: Settings
 ) -> None:

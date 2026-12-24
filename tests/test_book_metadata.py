@@ -14,7 +14,6 @@ import pathlib
 from typing import Callable, Iterator
 
 import pytest
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
@@ -134,30 +133,12 @@ def test_cancelling_leaves_the_book_as_it_was(editor: BookEditor, shelf: Shelf) 
     assert not get_book(shelf.api, shelf.book(TITLE)["id"])["description"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: when the server refuses an edit (here month 13, a 422), the shelf's editor "
-        "says nothing: BookEditor.handleSave catches the error and only re-enables Save. The "
-        "reader's editor shows bookEditor.failed for the same thing."
-    ),
-)
 def test_an_edit_the_server_refuses_says_so(editor: BookEditor) -> None:
     editor.fill(year="2022", month="13")
     editor.click(BookEditor.SAVE)
     waits.visible(editor.driver, L.text("bookEditor.failed"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: a year cannot be taken off again. The form sends null for an empty one, and "
-        "update_book (routers/books/core.py) drops it with model_dump(exclude_none=True), so "
-        "the save succeeds and the old year stays."
-    ),
-)
 def test_a_year_can_be_taken_off_again(editor: BookEditor, shelf: Shelf) -> None:
     book = shelf.book(TITLE)
     shelf.api.patch(f"/books/{book['id']}", json={"year": 2022})

@@ -462,14 +462,6 @@ def test_a_picture_with_a_linked_vtt_asks_which_to_edit(
         page.wait_for_counts(walls=2, portals=1, lights=1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: a map's page offers players Edit VTT (EditVttButton.tsx never looks at the "
-        "role), and the editor a Save button, but saving needs a GM or admin "
-        "(update_map_authoring in backend/routers/maps/core.py), so whatever they draw is lost."
-    ),
-)
 def test_a_player_is_not_offered_an_editor_that_cannot_save(
     as_user, driver: WebDriver, settings: Settings, api: ApiClient, temp_user: dict
 ) -> None:

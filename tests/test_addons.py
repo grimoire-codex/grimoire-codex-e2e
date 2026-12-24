@@ -109,12 +109,6 @@ def test_updating_everything_at_once(
     assert len(_installed(api)) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="POST /addons/update-all answers with lists (backend/routers/addons/core.py:195) "
-    "and AddonsSection.tsx's updateAll uses `updated` as a number, so it says 'Updated "
-    "[object Object],[object Object] add-ons.'",
-)
 def test_updating_everything_says_how_many(
     two_updates: waits.Locator, addons: SettingsPage
 ) -> None:

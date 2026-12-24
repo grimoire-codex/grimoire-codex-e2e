@@ -285,14 +285,6 @@ def test_an_explicit_book_stays_out_of_a_restricted_accounts_results(
     assert explicit_free_player.result_count() == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: a folder marked .nsfw is documented to mark all its content explicit "
-        "(docs/library-structure.md), but the scan only flags the system. Its books are "
-        "still found, listed and readable by an account with explicit content off."
-    ),
-)
 def test_books_of_an_explicit_system_stay_out_of_a_restricted_accounts_results(
     explicit_free_player: SearchPage,
 ) -> None:
@@ -332,14 +324,6 @@ def test_model_results_link_to_the_model(search: SearchPage, api: ApiClient) -> 
     assert search.section_ids("models") == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "App bug: SearchView's totalFiltered sums compendium, book, map, token and audio "
-        "hits but not models, so the results header undercounts and a models-only query "
-        "shows 'No results' under the models it found."
-    ),
-)
 def test_model_matches_count_toward_the_results(search: SearchPage) -> None:
     search.type_query("crab trap")
     waits.wait_for(search.driver, lambda d: search.section_header("models"))

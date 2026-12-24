@@ -397,12 +397,6 @@ def test_the_standings_follow_the_leagues_own_scoring(
     assert page.has_text(t("leagues.scoring", win=2, draw=4, loss=1))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a new game's date is today in UTC (GameForm.tsx:21 cuts toISOString()), so it is "
-    "tomorrow's of an evening in the Americas and yesterday's of a morning in Asia",
-)
 def test_a_new_game_is_dated_today(
     league: dict, as_player: LeaguePage, driver: WebDriver
 ) -> None:

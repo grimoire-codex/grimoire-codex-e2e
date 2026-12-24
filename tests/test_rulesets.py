@@ -134,11 +134,6 @@ def test_installing_a_pack_and_uninstalling_it(
     assert api.get("/content/packs")["packs"] == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="installing a pack closes the catalogue it was installed from, before it can say so: "
-    "RulesetsPanel.tsx swaps the whole tab, open catalogue included, for a spinner as it reloads",
-)
 def test_the_pack_catalogue_stays_open_to_install_another(
     packs_cleared: None, content: ContentTab
 ) -> None:
@@ -353,11 +348,6 @@ def test_an_exported_ruleset_can_be_imported(
     assert _berths(api, copy) == [("Net Mender", "Aft")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the ruleset export link (RulesetsPanel.tsx) has no download attribute and the server "
-    "sends no filename, so the app is replaced by a page of raw JSON instead of saving a file",
-)
 def test_exporting_a_ruleset_saves_a_file(
     ruleset: dict, content: ContentTab, driver: WebDriver, tmp_path: pathlib.Path
 ) -> None:

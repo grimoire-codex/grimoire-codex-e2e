@@ -12,7 +12,7 @@ import pathlib
 from typing import Callable, Iterator
 
 import pytest
-from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webdriver import WebDriver
@@ -231,15 +231,6 @@ def test_a_player_sees_the_versions_and_cannot_touch_them(
             row.find_element(By.TAG_NAME, control)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: a book's menu cannot be used from the keyboard. useMenuKeyboard focuses its "
-        "first item while useAnchoredMenu still hides the menu to measure it, so the focus "
-        "stays on the button and neither the arrows nor Escape reach the menu."
-    ),
-)
 def test_a_books_menu_takes_the_keyboard(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, shelf: Shelf
 ) -> None:

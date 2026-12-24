@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Callable, Iterator
 
 import pytest
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
@@ -70,14 +69,6 @@ def test_an_epub_can_be_searched(reader: BookReaderPage, api: ApiClient) -> None
     reader.wait_for_page(2)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "App bug: the server gives an EPUB's contents (docs/api.md, /books/:id/toc), but the "
-        "reader's toolbar only offers the Contents panel for application/pdf."
-    ),
-)
 def test_an_epubs_chapters_are_listed_in_the_contents(
     reader: BookReaderPage, api: ApiClient
 ) -> None:
@@ -87,14 +78,6 @@ def test_an_epubs_chapters_are_listed_in_the_contents(
     assert reader.offers_panel(CONTENTS)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: the server has the words of an EPUB's pages, but ReaderView only asks for "
-        "them for application/pdf, so a hit is not marked and no text can be selected."
-    ),
-)
 def test_a_word_found_in_an_epub_is_marked_on_its_page(
     reader: BookReaderPage, api: ApiClient
 ) -> None:
@@ -147,14 +130,6 @@ def test_a_comic_can_be_read_two_pages_at_a_time(reader: BookReaderPage, api: Ap
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "App bug: PDF mode is offered for every format on a computer. For an EPUB or a comic "
-        "it shows an empty page and the browser downloads the file."
-    ),
-)
 @pytest.mark.parametrize("title", ["Moth and Marrow", "The Paper Moth"])
 def test_the_browsers_pdf_viewer_is_only_offered_for_a_pdf(
     reader: BookReaderPage, api: ApiClient, title: str
@@ -215,14 +190,6 @@ def test_a_rich_text_document_is_shown_without_its_markup(
     assert "\\par" not in words and "rtf1" not in words
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason=(
-        "App bug: TextBookViewer starts at page 1 whatever ?page= says, so a search hit on a "
-        "later page of a text document opens on the first."
-    ),
-)
 def test_a_link_to_a_page_of_a_text_document_opens_there(
     text_book: TextBookPage, api: ApiClient
 ) -> None:

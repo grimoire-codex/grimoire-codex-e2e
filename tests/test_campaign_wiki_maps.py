@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import Iterator
 
 import pytest
-from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
@@ -121,13 +120,6 @@ def test_making_a_map_page_and_pinning_a_page_on_it(
     waits.visible(driver, MapPage.CANVAS)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TimeoutException,
-    reason="a map drawn once stays a spinner when its page is opened again without a reload: "
-    "WikiMapCanvas.tsx sets `loaded` back to false in an effect on mount, which runs after "
-    "the load event of a picture the browser already has",
-)
 def test_a_map_is_drawn_again_on_the_way_back(
     campaign: dict, crypt: dict, api: ApiClient, as_admin: LoginPage, driver: WebDriver,
     settings: Settings,

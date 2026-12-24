@@ -229,11 +229,6 @@ def test_renaming_from_the_header_and_from_the_sheet(
     assert api.get(f"/characters/{character['id']}")["name"] == "Ama Twice-Drowned"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="after a rename in the header, the sheet's own name field shows the old name until "
-    "the page is reloaded (useCharacterData.ts rename keeps the values it had)",
-)
 def test_the_sheets_own_name_follows_the_header_at_once(
     sheet: CharacterSheetPage, api: ApiClient
 ) -> None:

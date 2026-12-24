@@ -153,8 +153,8 @@ def test_a_group_campaign_with_everything_filled_in(
     waits.present(driver, CampaignEditor.BANNER).send_keys(str(picture))
     editor.press("campaignEditor.next")
     picker = ResourcePicker(driver)
-    picker.search("Handbook")
-    picker.tick("Diver's Handbook")
+    picker.search("Bestiary")
+    picker.tick("Bestiary of the Shelf")
     editor.press("campaignEditor.createCampaign")
 
     page = CampaignDetailPage(driver, settings)
@@ -164,16 +164,9 @@ def test_a_group_campaign_with_everything_filled_in(
     assert t("campaignLabels.online") in text
     waits.visible(driver, BANNER)
     panel = ResourcesPanel(driver)
-    waits.wait_for(driver, lambda d: panel.lists("Diver's Handbook"))
+    waits.wait_for(driver, lambda d: panel.lists("Bestiary of the Shelf"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="the wizard offers a system's core books only from a folder spelled exactly "
-    "`core`: ResourcePicker.tsx compares the last part of the folder's path instead of the "
-    "book's category, so `Core`, `Rulebooks` and any folder inside `core` are missed",
-)
 def test_a_systems_core_books_are_picked_to_start_with(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, cleanup: None, api: ApiClient
 ) -> None:
