@@ -90,6 +90,30 @@ def uvtt(path: pathlib.Path, cols: int = 16, rows: int = 12, cell: int = 50) -> 
     )
 
 
+#: Two seconds of plain blue as VP8, 160x120. Nothing here can encode video, so the clip
+#: is carried ready-made.
+_CLIP = (
+    "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALcEU2bdLpNu4tTq4QVSalmU6yBoU"
+    "27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggLG7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECfQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAA"
+    "AAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgkLCBoLqBeJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAA"
+    "ASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5Mw"
+    "MDowMDowMi4wMDAwMDAwMDAAH0O2dUFJ54EAo9qBAACAEAcAnQEqoAB4AABHCIWFiIWEiAICAnWqA/gCBpORFXaVCc"
+    "UtKhOKWlQnFLSoTilpUJxS0qE4paVCcUtKhOKWlKAA/v6UgH/npmvMH+Tn/zsGxLteAACjmIEAyAARAgABEBAAGAAY"
+    "WC/0AAiAgQywAKOYgQGQABECAAEQEAAYABhYL/QACICBDLAAo5iBAlgAEQIAARAQABgAGFgv9AAIgIEMsACjmIEDIA"
+    "ARAgABEBAAGAAYWC/0AAiAgQywAKOYgQPoABECAAEQEAAYABhYL/QACICBDLAAo5iBBLAAEQIAARAQABgAGFgv9AAI"
+    "gIEMsACjmIEFeAARAgABEBAUYABhYL/QACICBDLAAKOYgQZAABECAAEQEAAYABhYL/QACICBDLAAo5iBBwgAEQIAAR"
+    "AQABgAGFgv9AAIgIEMsAAcU7trkbuPs4EAt4r3gQHxggF38IED"
+)
+
+
+def video(path: pathlib.Path) -> None:
+    """An animated map, too small to be worth looking at."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(base64.b64decode(_CLIP))
+
+
 def token(path: pathlib.Path, size: int = 280) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))

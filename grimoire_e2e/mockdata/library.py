@@ -137,6 +137,7 @@ def _maps(root: pathlib.Path) -> None:
     media.map_image(m / "Wild Places" / "Windmill Hill.png", 20, 14)
     media.map_image(m / "Wild Places" / "Stone Circle.webp", 14, 14)
     media.map_image(m / "Wild Places" / "Firefly Marsh.gif", 10, 8)
+    media.video(m / "Wild Places" / "Drifting Fog.webm")
     doc.pdf(m / "Wild Places" / "Hex Atlas.pdf", "Hex Atlas", [("North", 1), ("South", 1)])
     doc.archive(m / "Wild Places" / "Layered Sources.zip", {"notes.txt": "layers"})
     (m / "Harbour District" / "tags.json").write_text(

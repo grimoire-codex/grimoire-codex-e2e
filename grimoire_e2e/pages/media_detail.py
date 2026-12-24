@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Optional
 
-from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webelement import WebElement
@@ -33,6 +32,8 @@ ITEM_TAGS_KEY = {
 
 class MediaDetailPage(BasePage):
     TAG_INPUT = L.aria("tags.addTag", tag="input")
+    # The audio page has its own id for the same panel.
+    DETAILS = (By.CSS_SELECTOR, "#media-details-panel, #audio-detail-meta")
 
     def __init__(self, driver, settings=None, kind: str = "maps") -> None:
         super().__init__(driver, settings)
@@ -59,33 +60,37 @@ class MediaDetailPage(BasePage):
 
     # -- navigation -------------------------------------------------------
 
+    def _arrow(self, direction: str) -> waits.Locator:
+        # Named after where it goes: "Next map: Bell Tower.jpg".
+        label = L.css_string(t(f"{self.ns}.{direction}"))
+        return (By.CSS_SELECTOR, f"main button[aria-label^={label}]")
+
     def back(self) -> None:
-        self.click(L.aria(f"{self.ns}.back", tag="button"))
+        self.click(L.aria(f"{self.ns}.back"))
 
     def next(self) -> None:
-        self.click(L.aria(f"{self.ns}.next", tag="button"))
+        self.click(self._arrow("next"))
 
     def previous(self) -> None:
-        self.click(L.aria(f"{self.ns}.previous", tag="button"))
+        self.click(self._arrow("previous"))
 
-    def has_sibling_nav(self) -> bool:
-        return self.has(L.aria(f"{self.ns}.next", tag="button"))
+    def has_next(self) -> bool:
+        return self.has(self._arrow("next"))
 
-    def position(self) -> Optional[tuple[int, int]]:
-        """(current, total) from the "x / y" counter, or None for a lone item."""
-        for span in self.driver.find_elements(By.CSS_SELECTOR, "span[aria-label]"):
-            text = waits.safe_text(span).replace(" ", "")
-            if "/" in text and text.replace("/", "").isdigit():
-                current, total = text.split("/")
-                return int(current), int(total)
-        return None
+    def has_previous(self) -> bool:
+        return self.has(self._arrow("previous"))
 
     def wait_for_position(self, current: int, total: int) -> None:
+        """Wait until the counter says this is item `current` of `total` in its folder."""
         expected = t(f"{self.ns}.position", current=current, total=total)
         waits.wait_for(
             self.driver,
-            lambda d: self.position() == (current, total)
-            and d.find_elements(*L.aria_text(expected, tag="span")),
+            # Said to a screen reader, and shown as "1 / 4" beside it.
+            lambda d: d.execute_script(
+                "return [...document.querySelectorAll('main [role=status]')]"
+                ".some(e => e.textContent === arguments[0]);",
+                expected,
+            ),
             message=f"position never read {current} of {total}",
         )
 
@@ -144,6 +149,8 @@ class MediaDetailPage(BasePage):
         before = self.is_favorite()
         key = "common.removeFromFavorites" if before else "common.addToFavorites"
         self.more_menu_item(key).click()
+        # Choosing it closes the menu; opening it again before then would only shut it.
+        waits.gone(self.driver, self.MENU_ITEMS)
         waits.wait_for(
             self.driver,
             lambda d: self.is_favorite() != before,
@@ -158,40 +165,62 @@ class MediaDetailPage(BasePage):
 
     # -- tags ---------------------------------------------------------------
 
+    def open_details(self) -> None:
+        """Open the panel of details, which a phone folds away; elsewhere it is always there."""
+        for toggle in self.driver.find_elements(*L.aria(f"{self.ns}.details", tag="button")):
+            if toggle.get_attribute("aria-expanded") != "true":
+                toggle.click()
+        waits.visible(self.driver, self.DETAILS)
+
+    def detail(self, key: str) -> str:
+        """The value of one row of the details panel, by its label's key within the page."""
+        self.open_details()
+        label = L.xpath_string(t(f"{self.ns}.{key}"))
+        value = f"//main//div[normalize-space(.)={label}]/following-sibling::div[1]"
+        return waits.safe_text(waits.visible(self.driver, (By.XPATH, value)))
+
     def tag_section(self, label_key: str) -> WebElement:
-        """A TagSection by its label: label div -> header row -> section."""
-        label = waits.visible(self.driver, L.text(label_key, tag="div"))
+        """A group of tags in the details panel, by its label: heading, then row, then group."""
+        self.open_details()
+        label = waits.visible(self.driver, L.text(label_key, tag="h3"))
         return label.find_element(By.XPATH, "../..")
 
     def item_tags(self) -> WebElement:
         return self.tag_section(ITEM_TAGS_KEY[self.kind_name])
 
-    def item_tag_text(self) -> str:
-        return waits.safe_text(self.item_tags())
+    def item_tag_names(self) -> list[str]:
+        return self.tags(ITEM_TAGS_KEY[self.kind_name])
+
+    def _edit_tags(self, label_key: str) -> WebElement:
+        section = self.tag_section(label_key)
+        section.find_element(*L.aria("a11y.mediaDetail.editNamed", name=t(label_key))).click()
+        return waits.visible(self.driver, self.TAG_INPUT)
+
+    def add_folder_tag(self, tag: str) -> None:
+        self._add_tag(f"{self.ns}.folderTags", tag)
 
     def add_item_tag(self, tag: str) -> None:
-        section = self.item_tags()
-        section.find_element(*L.button(f"{self.ns}.editTags")).click()
-        box = waits.visible(self.driver, self.TAG_INPUT)
-        box.send_keys(tag, Keys.ENTER)
-        waits.wait_for(
-            self.driver,
-            # The pill's remove button is named after the tag ("Remove <tag>").
-            lambda d: d.find_elements(*L.aria_text(t("tags.removeTag", tag=tag), tag="button")),
-            message=f"tag {tag!r} was never added",
-        )
-        # Saving a change currently closes the editor (see the xfail in
-        # test_media_detail.py), so Done is only there to click if it stayed open.
-        for done in self.driver.find_elements(*L.button("common.done")):
-            try:
-                if done.is_displayed():
-                    done.click()
-            except StaleElementReferenceException:
-                pass  # the editor closed itself as we looked
+        self._add_tag(ITEM_TAGS_KEY[self.kind_name], tag)
+
+    def _add_tag(self, label_key: str, tag: str) -> None:
+        """Add a tag and wait until it is saved, which is when the page lists it."""
+        self._edit_tags(label_key).send_keys(tag, Keys.ENTER)
+
+        def listed(driver) -> bool:
+            # Saving currently closes the editor (see the xfail in
+            # test_media_detail.py); Done is there to click if it stays open.
+            for done in driver.find_elements(*L.button("common.done")):
+                done.click()
+            return tag in self.tags(label_key)
+
+        waits.wait_for(self.driver, listed, message=f"tag {tag!r} was never added")
+
+    def tags(self, label_key: str) -> list[str]:
+        section = self.tag_section(label_key)
+        return [waits.safe_text(li) for li in section.find_elements(By.TAG_NAME, "li")]
 
     def open_item_tag_editor(self) -> WebElement:
-        self.item_tags().find_element(*L.button(f"{self.ns}.editTags")).click()
-        return waits.visible(self.driver, self.TAG_INPUT)
+        return self._edit_tags(ITEM_TAGS_KEY[self.kind_name])
 
     def tag_editor_open(self) -> bool:
         return any(e.is_displayed() for e in self.driver.find_elements(*self.TAG_INPUT))
@@ -217,3 +246,83 @@ class MediaDetailPage(BasePage):
                     menus[0].click()
                 links = self.driver.find_elements(By.CSS_SELECTOR, f'[role="menu"] {selector}')
         return links[0] if links else None
+
+    # -- versions ---------------------------------------------------------------
+
+    VERSIONS = L.aria("variants.switchLabel", tag="button")
+
+    def versions(self) -> list[WebElement]:
+        """The files that are versions of this one, in the menu that switches between them."""
+        trigger = waits.clickable(self.driver, self.VERSIONS)
+        if trigger.get_attribute("aria-expanded") != "true":
+            trigger.click()
+        return waits.wait_for(self.driver, lambda d: d.find_elements(*self.MENU_ITEMS))
+
+    def switch_to_version(self, filename: str) -> None:
+        next(v for v in self.versions() if filename in waits.safe_text(v)).click()
+
+    # -- the file behind a link --------------------------------------------------
+
+    def fetched(self, link: WebElement) -> dict:
+        """What following a link brings back: its status, type and size in bytes.
+
+        Fetched by the page itself, so with the browser's own sign-in.
+        """
+        return self.driver.execute_async_script(
+            "const done = arguments[1];"
+            "fetch(arguments[0]).then(async (r) => done({"
+            " status: r.status, type: r.headers.get('content-type'),"
+            " size: (await r.arrayBuffer()).byteLength}));",
+            link.get_attribute("href"),
+        )
+
+
+class MapDetailPage(MediaDetailPage):
+    """What only a map has: its grid, the pages of a PDF, and the OTFBM setup."""
+
+    EDIT_GRID = (By.CSS_SELECTOR, '[data-testid="open-grid-editor"]')
+    PAGE_NUMBER = L.aria("reader.currentPageNumber", tag="input")
+    OTFBM_COMMAND = (By.ID, "otfbm-command")
+    OTFBM_CELL = (By.ID, "otfbm-cell")
+
+    def __init__(self, driver, settings=None) -> None:
+        super().__init__(driver, settings, "maps")
+
+    def grid(self) -> str:
+        return self.detail("gridDimensions")
+
+    def wait_for_grid(self, width: str, height: str) -> None:
+        expected = t("maps.detail.gridDimensionsValue", width=width, height=height)
+        waits.wait_for(
+            self.driver,
+            lambda d: self.grid() == expected,
+            message=f"the grid never read {expected}",
+        )
+
+    def set_grid(self, width: str, height: str, cell: str) -> None:
+        """Fill in the grid editor and press Save once."""
+        self.click(self.EDIT_GRID)
+        for key, value in (("gridWidth", width), ("gridHeight", height), ("gridCellSize", cell)):
+            self.type_into(L.aria(f"maps.detail.{key}", tag="input"), value)
+        self.click(L.button("common.save"))
+
+    def reset_grid(self) -> None:
+        self.click(self.EDIT_GRID)
+        self.click(L.button("maps.detail.gridReset"))
+
+    def page_number(self) -> int:
+        return int(self.find(self.PAGE_NUMBER).get_attribute("value"))
+
+    def wait_for_page(self, number: int) -> None:
+        """Wait until a PDF map is on this page and has drawn it."""
+        waits.wait_for(
+            self.driver,
+            lambda d: self.page_number() == number
+            and d.execute_script(
+                "return [...document.querySelectorAll('main img')].some("
+                " i => i.src.includes(arguments[0]) && i.complete && i.naturalWidth > 0);",
+                f"/page/{number}",
+            ),
+            timeout=self.settings.slow_timeout,
+            message=f"page {number} of the PDF never showed",
+        )

@@ -5,20 +5,22 @@ page object serves them, parameterised by `kind`. The grid has two layouts:
 grouped by folder (the default — every folder starts collapsed and loads its
 items when opened) and a flat, virtualised list that only renders the rows
 on screen. Counts therefore come from the header, never from counting cards.
+A folder can also be opened as a page of its own, at `?folder=<path>`.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
-
 from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 
 from .. import locators as L
 from .. import waits
 from ..i18n import t
 from .base import BasePage
+from .bulk_edit import BulkEditDialog
 from .components import SortFilterBar
 from .library import SPINNER
 
@@ -42,11 +44,11 @@ KINDS = {
 }
 
 
-def card_label(kind: str, item: dict) -> str:
-    """The label a gallery card carries (its link's aria-label) for an API item.
+def card_name(kind: str, item: dict) -> str:
+    """What a gallery card calls an API item.
 
-    A filename, except for audio, which reads its tags (app issue #494, mirrored
-    from frontend/src/components/audio/trackLabel.js): the title, led by a
+    A filename, except for audio, which reads its tags (mirrored from
+    frontend/src/components/audio/trackLabel.ts): the title, led by a
     zero-padded track number when there is one; with no title, the filename
     without its extension; an archive keeps its whole filename.
     """
@@ -62,7 +64,7 @@ def card_label(kind: str, item: dict) -> str:
 
 
 class GalleryPage(BasePage):
-    MAIN = (By.TAG_NAME, "main")
+    HEADING = (By.CSS_SELECTOR, "main h1")
 
     def __init__(self, driver, settings=None, kind: str = "maps") -> None:
         super().__init__(driver, settings)
@@ -75,10 +77,9 @@ class GalleryPage(BasePage):
     def wait_loaded(self) -> None:
         """Wait for the header and for the folder list (or flat list) to land."""
         self.wait_for_app_shell(timeout=self.settings.slow_timeout)
-        heading = L.text(f"{self.kind.i18n}.title", tag="h2")
         waits.wait_for(
             self.driver,
-            lambda d: d.find_elements(*heading)
+            lambda d: d.find_elements(*self.HEADING)
             and not d.find_elements(*SPINNER)
             and (self.folder_headers() or self.cards() or self.empty_text()),
             timeout=self.settings.slow_timeout,
@@ -88,11 +89,9 @@ class GalleryPage(BasePage):
     def wait_settled(self, polls: int = 4) -> None:
         """Wait until the gallery stops reloading.
 
-        A flat list pages its items in behind the first screenful, and before
-        grimoire#611 each reload re-mounted the gallery (see test_galleries.py).
-        Anything clicked mid-load could be swallowed, so this waits for the
-        spinner to be gone and the rendered cards to hold still across
-        consecutive polls.
+        A flat list pages its items in behind the first screenful, so this
+        waits for the spinner to be gone and the rendered cards to hold still
+        across consecutive polls.
         """
         history: list[tuple] = []
 
@@ -106,13 +105,13 @@ class GalleryPage(BasePage):
             self.driver, still, timeout=self.settings.slow_timeout, message="gallery never settled"
         )
 
+    def heading(self) -> str:
+        """The page's title: the collection's, or an open folder's name."""
+        return waits.safe_text(self.driver.find_element(*self.HEADING))
+
     def subtitle(self) -> str:
-        """The count line under the title; "" while the gallery is (re)loading —
-        filter and search changes refetch through a full-page spinner."""
-        headings = self.driver.find_elements(*L.text(f"{self.kind.i18n}.title", tag="h2"))
-        if not headings:
-            return ""
-        lines = headings[0].find_elements(By.XPATH, "following-sibling::p[1]")
+        """The count line under the title; "" while the gallery is reloading."""
+        lines = self.driver.find_elements(By.CSS_SELECTOR, "main p[aria-live='polite']")
         return waits.safe_text(lines[0]) if lines else ""
 
     def wait_for_subtitle(self, key: str, **values) -> None:
@@ -150,23 +149,9 @@ class GalleryPage(BasePage):
         waits.retrying(type_query)
 
     def clear_search(self) -> None:
-        """Clear the search with its ✕ button, re-clicking until it sticks.
-
-        On servers before grimoire#611 a click that landed while the gallery
-        re-mounted for the previous query was lost, so this keeps clicking the
-        button while it is still shown.
-        """
-        clear = L.aria("common.clearSearch", tag="button")
-
-        def cleared(driver) -> bool:
-            if not self.search_box.get_attribute("value"):
-                return True
-            buttons = [b for b in driver.find_elements(*clear) if b.is_displayed()]
-            if buttons:
-                buttons[0].click()
-            return False
-
-        waits.wait_for(self.driver, cleared, message="the search never cleared")
+        """Clear the search with its ✕ button."""
+        self.click(L.aria("common.clearSearch", tag="button"))
+        waits.wait_for(self.driver, lambda d: not self.search_box.get_attribute("value"))
 
     # -- layout -------------------------------------------------------------
 
@@ -187,32 +172,24 @@ class GalleryPage(BasePage):
     # -- folders ----------------------------------------------------------
 
     def folder_headers(self) -> list[WebElement]:
-        return self.driver.find_elements(By.CSS_SELECTOR, "main button[aria-expanded]")
+        return self.driver.find_elements(
+            By.CSS_SELECTOR, "main :is(h2, h3, h4) > button[aria-expanded]"
+        )
 
     def folder_header(self, folder: str) -> WebElement:
-        """A folder's collapse/expand header, by the folder's raw path segment.
+        """A folder's collapse/expand button, by the name it shows.
 
-        Headers are labelled "Expand <folder>" / "Collapse <folder>" with the
-        raw name, while the visible text is title-cased — so the label is the
-        reliable handle. The models gallery's strings omit the folder name
-        ("Collapse folder"), so there the visible name is compared instead.
+        A subfolder's goes by its path under the top folder ("Caves / Wet").
         """
-        labels = {
-            t(f"{self.kind.i18n}.expandFolder", folder=folder),
-            t(f"{self.kind.i18n}.collapseFolder", folder=folder),
-        }
 
         def find(driver):
             for header in self.folder_headers():
                 try:
-                    label = header.get_attribute("aria-label") or ""
-                    if label in labels and folder in label:
-                        return header
                     lines = header.text.strip().splitlines()
-                    if lines and lines[0].casefold() == folder.casefold():
-                        return header
                 except StaleElementReferenceException:
                     return None  # re-rendered mid-read; the wait retries
+                if lines and lines[0].casefold() == folder.casefold():
+                    return header
             return None
 
         return waits.wait_for(self.driver, find, message=f"no folder header for {folder!r}")
@@ -226,8 +203,69 @@ class GalleryPage(BasePage):
         waits.wait_for(self.driver, lambda d: self.folder_expanded(folder) != before)
 
     def folder_row(self, folder: str) -> WebElement:
-        """The header's whole row, which also holds the folder's count and actions."""
-        return self.folder_header(folder).find_element(By.XPATH, "..")
+        """The header's whole row: the folder's name, count, actions and tags."""
+        return self.folder_header(folder).find_element(By.XPATH, "../../..")
+
+    def folder_select(self, folder: str) -> None:
+        """In select mode, tick a folder. Its checkbox is an unnamed box beside the name."""
+        self.folder_header(folder).find_element(
+            By.XPATH, "../preceding-sibling::div[1]"
+        ).click()
+
+    def open_folder_page(self, folder: str) -> None:
+        self.click(L.aria("folderNav.open", tag="a", folder=folder))
+        waits.wait_for(self.driver, lambda d: self.heading() == folder)
+
+    def download_folder(self, folder: str) -> "ArchiveDialog":
+        self.click(L.aria(f"{self.kind.i18n}.downloadAllInFolder", tag="button", folder=folder))
+        return ArchiveDialog(self.driver)
+
+    # -- folder pages -------------------------------------------------------
+
+    PATH_BAR = L.aria("folderNav.pathLabel", tag="nav")
+
+    def path_links(self) -> list[str]:
+        """The path bar's steps back up, outermost first."""
+        bar = waits.visible(self.driver, self.PATH_BAR)
+        return [a.text.strip() for a in bar.find_elements(By.TAG_NAME, "a")]
+
+    def climb_to(self, step: str) -> None:
+        waits.visible(self.driver, self.PATH_BAR).find_element(By.LINK_TEXT, step).click()
+
+    def step_sideways(self, folder: str, sibling: str) -> None:
+        """Move from an open folder to one beside it, by the path bar's menu."""
+        self.click(L.aria("folderNav.siblings", tag="button", folder=folder))
+        waits.visible(self.driver, self.PATH_BAR).find_element(By.LINK_TEXT, sibling).click()
+        waits.wait_for(self.driver, lambda d: self.heading() == sibling)
+
+    # -- pins -----------------------------------------------------------------
+
+    def pin(self, name: str) -> WebElement:
+        """A folder's Pin button, whose aria-pressed says whether it is pinned."""
+        return waits.clickable(self.driver, L.aria("pins.pin", tag="button", name=name))
+
+    def pinned(self) -> list[str]:
+        """The folders in the strip across the top, or none if there is no strip."""
+        label = t("pins.foldersLabel", collection=t(f"{self.kind.i18n}.title"))
+        strips = self.driver.find_elements(*L.aria_text(label, tag="nav"))
+        if not strips:
+            return []
+        return [a.text.strip() for a in strips[0].find_elements(By.TAG_NAME, "a")]
+
+    # -- folder tags ----------------------------------------------------------
+
+    def tag_folder(self, folder: str, tag: str) -> None:
+        """Give a folder a tag, from its row in the gallery."""
+        labels = [t(f"{self.kind.i18n}.{key}") for key in ("addTags", "editTags")]
+        buttons = self.folder_row(folder).find_elements(By.TAG_NAME, "button")
+        next(b for b in buttons if b.text.strip() in labels).click()
+        waits.visible(self.driver, L.aria("tags.addTag", tag="input")).send_keys(tag, Keys.ENTER)
+        waits.visible(self.driver, L.aria_text(t("tags.removeTag", tag=tag), tag="button"))
+        self.click(L.button("common.done"))
+
+    def folder_tags(self, folder: str) -> list[str]:
+        links = self.folder_row(folder).find_elements(By.CSS_SELECTOR, 'a[href^="/tags?tag="]')
+        return [a.text.strip() for a in links]
 
     def collapse_all(self) -> None:
         waits.clickable(self.driver, L.button("common.collapseAll")).click()
@@ -237,57 +275,84 @@ class GalleryPage(BasePage):
 
     # -- cards ------------------------------------------------------------
 
+    @property
+    def _card_selector(self) -> str:
+        return f'main a[href^="{self.kind.route}/"][aria-label]:not([href$="/editor"])'
+
     def cards(self) -> list[WebElement]:
         """Item links currently rendered (not every item — the grid virtualises)."""
-        return self.driver.find_elements(
-            By.CSS_SELECTOR, f'main a[href^="{self.kind.route}/"][aria-label]'
-        )
+        return self.driver.find_elements(By.CSS_SELECTOR, self._card_selector)
 
     def _card_attrs(self) -> list[tuple[str, str]]:
-        """(id, filename) for each rendered card, read in one script — the grid
+        """(id, label) for each rendered card, read in one script — the grid
         re-renders as folders load and filters apply, so per-element reads
         race into stale references."""
         return self.driver.execute_script(
             "return [...document.querySelectorAll(arguments[0])].map(a =>"
             " [a.getAttribute('href').split('/').pop(), a.getAttribute('aria-label')]);",
-            f'main a[href^="{self.kind.route}/"][aria-label]',
+            self._card_selector,
         )
-
-    def card_names(self) -> list[str]:
-        return [name for _, name in self._card_attrs()]
 
     def card_ids(self) -> list[str]:
         return [item_id for item_id, _ in self._card_attrs()]
 
-    def card(self, filename: str) -> WebElement:
+    def card_labels(self) -> list[str]:
+        """Each card's accessible name: the item's name, then its size or artist."""
+        return [label for _, label in self._card_attrs()]
+
+    def card(self, item_id: str) -> WebElement:
         return waits.visible(
-            self.driver, L.aria_text(filename, tag=f'a[href^="{self.kind.route}/"]')
+            self.driver,
+            (By.CSS_SELECTOR, f'main a[href="{self.kind.route}/{item_id}"][aria-label]'),
+            self.settings.slow_timeout,
         )
 
-    def wait_for_card(self, filename: str) -> WebElement:
-        return waits.wait_for(
+    def wait_for_cards(self, item_ids) -> None:
+        """Wait until exactly these items are on screen."""
+        expected = set(item_ids)
+        waits.wait_for(
             self.driver,
-            lambda d: [
-                c for c in d.find_elements(*L.aria_text(filename, tag="a")) if c.is_displayed()
-            ],
+            lambda d: set(self.card_ids()) == expected,
             timeout=self.settings.slow_timeout,
-            message=f"no card for {filename!r}",
-        )[0]
+            message=f"{self.path} never showed exactly {sorted(expected)}"
+            f" (last: {self.card_labels()})",
+        )
 
-    def card_toggle(self, filename: str) -> WebElement:
-        """In select mode a card is a toggle button named after the file."""
-        toggle = L.aria_text(filename, tag='[role="button"][aria-pressed]')
-        return waits.visible(self.driver, toggle)
+    def card_toggle(self, name: str) -> WebElement:
+        """In select mode a card is a toggle button instead of a link."""
+        label = t("bulk.selectItem", name=name)
+        return waits.visible(self.driver, L.aria_text(label, tag='[role="button"][aria-pressed]'))
 
-    def card_container(self, filename: str) -> WebElement:
-        """The card around an item's link overlay."""
-        return self.card(filename).find_element(By.XPATH, "..")
+    def select_cards(self, *names: str) -> None:
+        for name in names:
+            self.card_toggle(name).click()
+            waits.wait_for(
+                self.driver,
+                lambda d, n=name: self.card_toggle(n).get_attribute("aria-pressed") == "true",
+            )
 
-    def dialog(self) -> Optional[WebElement]:
-        dialogs = [d for d in self.driver.find_elements(*self.DIALOG) if d.is_displayed()]
-        return dialogs[0] if dialogs else None
 
-    def close_dialog(self) -> None:
-        dialog = waits.wait_for(self.driver, lambda d: self.dialog())
-        dialog.find_element(*self.CLOSE).click()
-        waits.wait_for(self.driver, lambda d: self.dialog() is None)
+class ArchiveDialog:
+    """The dialog that asks which kind of archive to download."""
+
+    ROOT = (By.CSS_SELECTOR, '[role="dialog"][aria-labelledby="dl-modal-title"]')
+
+    def __init__(self, driver: WebDriver) -> None:
+        self.driver = driver
+        waits.visible(driver, self.ROOT)
+
+    def download(self, fmt: str = "zip") -> None:
+        root = waits.visible(self.driver, self.ROOT)
+        root.find_element(By.CSS_SELECTOR, f'input[name="archive-fmt"][value="{fmt}"]').click()
+        root.find_element(*L.button("download.download")).click()
+        waits.gone(self.driver, self.ROOT)
+
+
+class MediaBulkEditDialog(BulkEditDialog):
+    """Bulk edit over maps, tokens, tracks or models. Its few fields have no ids."""
+
+    def field(self, name: str) -> WebElement:
+        label = L.xpath_string(t(f"bulkEdit.field_{name}"))
+        return self.root.find_element(
+            By.XPATH, f".//label[normalize-space(.)={label}]/following-sibling::input"
+        )

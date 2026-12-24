@@ -2,23 +2,33 @@
 
 The shared surface runs once per kind: arriving from the gallery and going
 back, previous/next within the folder (buttons and arrow keys) with its
-position counter, favoriting, tagging the item, and the download link.
+position counter, favoriting, tagging the item and its folder, the download
+link, and what a player is offered. Then what one kind has alone: a map's many
+formats, its grid, versions and OTFBM setup, a token's adult-content mark, and
+a track's cover. The editors, the audio player, 3D models and share links have
+modules of their own.
 """
 from __future__ import annotations
 
+import json
+import pathlib
 import uuid
 from typing import Iterator
 
 import pytest
 from selenium.webdriver.remote.webdriver import WebDriver
+from selenium.webdriver.remote.webelement import WebElement
 
 from grimoire_e2e import ApiClient, waits
 from grimoire_e2e import locators as L
 from grimoire_e2e.config import Settings
 from grimoire_e2e.i18n import t
+from grimoire_e2e.media_setup import media_named, temporary_media
+from grimoire_e2e.mockdata import media
 from grimoire_e2e.pages import LoginPage
 from grimoire_e2e.pages.gallery import KINDS, GalleryPage
-from grimoire_e2e.pages.media_detail import MediaDetailPage
+from grimoire_e2e.pages.media_detail import ITEM_TAGS_KEY, MapDetailPage, MediaDetailPage
+from grimoire_e2e.pages.system_editor import ImagePicker
 
 pytestmark = pytest.mark.media_detail
 
@@ -83,30 +93,29 @@ def test_previous_and_next_walk_the_folder(
     detail: tuple[MediaDetailPage, dict], folder_items: list[dict]
 ) -> None:
     page, item = detail
-    current, total = waits.wait_for(page.driver, lambda d: page.position())
-    assert total == len(folder_items)
-    start_id = page.item_id()
-
-    step_forward = current < total
-    (page.next if step_forward else page.previous)()
-    expected = current + 1 if step_forward else current - 1
-    page.wait_for_position(expected, total)
-    assert page.item_id() != start_id
-    assert page.item_id() in {i["id"] for i in folder_items}
-
-    (page.previous if step_forward else page.next)()
-    page.wait_for_position(current, total)
-    assert page.item_id() == start_id
+    ids = [i["id"] for i in folder_items]
+    page.wait_for_position(2, len(ids))
+    page.next()
+    page.wait_for_position(3, len(ids))
+    assert page.item_id() == ids[2]
+    page.previous()
+    page.wait_for_position(2, len(ids))
+    page.previous()
+    page.wait_for_position(1, len(ids))
+    assert page.item_id() == ids[0]
+    assert not page.has_previous(), "the first item still offers one before it"
 
 
-def test_arrow_keys_walk_the_folder(detail: tuple[MediaDetailPage, dict]) -> None:
+def test_arrow_keys_walk_the_folder(
+    detail: tuple[MediaDetailPage, dict], folder_items: list[dict]
+) -> None:
     page, _ = detail
-    current, total = waits.wait_for(page.driver, lambda d: page.position())
-    forward = current < total
-    page.press("ArrowRight" if forward else "ArrowLeft")
-    page.wait_for_position(current + 1 if forward else current - 1, total)
-    page.press("ArrowLeft" if forward else "ArrowRight")
-    page.wait_for_position(current, total)
+    total = len(folder_items)
+    page.wait_for_position(2, total)
+    page.press("ArrowRight")
+    page.wait_for_position(3, total)
+    page.press("ArrowLeft")
+    page.wait_for_position(2, total)
 
 
 # --------------------------------------------------------------------------
@@ -149,7 +158,7 @@ def test_tagging_an_item(detail: tuple[MediaDetailPage, dict], new_tag: str) -> 
     page.add_item_tag(new_tag)
     page.driver.refresh()
     page.wait_loaded(display_name(item))
-    assert new_tag in page.item_tag_text().casefold()
+    assert new_tag in page.item_tag_names()
 
 
 @pytest.mark.xfail(
@@ -181,10 +190,83 @@ def test_the_tag_editor_stays_open_for_several_tags(
     assert not closed, "adding a tag closed the editor"
 
 
+def test_tagging_a_folder_tags_everything_in_it(
+    as_admin: LoginPage,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    kind: str,
+    new_tag: str,
+) -> None:
+    suffix, draw = {
+        "maps": (".png", media.map_image),
+        "tokens": (".png", media.token),
+        "audio": (".wav", media.audio),
+        "models": (".stl", media.model),
+    }[kind]
+    files = {f"{name}{suffix}": draw for name in ("Ebb", "Flood")}
+    page = MediaDetailPage(driver, settings, kind)
+    with temporary_media(api, kind, "tagged", files) as (_, made):
+        tagged, neighbour = made.values()
+        page.open_item(tagged["id"])
+        page.wait_loaded(display_name(tagged))
+        page.add_folder_tag(new_tag)
+        page.open_item(neighbour["id"])
+        page.wait_loaded(display_name(neighbour))
+        assert new_tag in page.tags(f"{KINDS[kind].i18n}.detail.folderTags")
+        assert new_tag not in page.item_tag_names(), "the folder's tag was put on the item too"
+
+
 def test_the_download_link_serves_the_file(detail: tuple[MediaDetailPage, dict]) -> None:
-    page, _ = detail
+    page, item = detail
     link = waits.wait_for(page.driver, lambda d: page.download_link(), message="no download link")
-    assert link.get_attribute("href")
+    got = page.fetched(link)
+    assert (got["status"], got["size"]) == (200, item["file_size"])
+
+
+def test_an_item_that_is_gone_says_so(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings, kind: str
+) -> None:
+    page = MediaDetailPage(driver, settings, kind).open_item(str(uuid.uuid4()))
+    page.wait_for_app_shell()
+    waits.wait_for(driver, lambda d: page.has_text(t("common.notFound")))
+
+
+@pytest.fixture
+def players_page(
+    as_user, driver: WebDriver, settings: Settings, temp_user: dict, kind: str,
+    folder_items: list[dict],
+) -> MediaDetailPage:
+    as_user(temp_user["username"], temp_user["password"])
+    page = MediaDetailPage(driver, settings, kind).open_item(folder_items[1]["id"])
+    page.wait_loaded(display_name(folder_items[1]))
+    return page
+
+
+def test_a_player_can_look_at_an_item(
+    players_page: MediaDetailPage, folder_items: list[dict]
+) -> None:
+    page = players_page
+    page.wait_for_position(2, len(folder_items))
+    link = waits.wait_for(page.driver, lambda d: page.download_link(), message="no download link")
+    assert page.fetched(link)["status"] == 200
+    assert not page.driver.find_elements("css selector", "input[id$='-is-explicit']")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "App bug: the detail pages offer players the tag editors (canEdit is hard-coded on "
+        "both TagSections, e.g. MapDetailView.tsx), but saving tags needs a GM or admin "
+        "(require_gm_or_admin in backend/routers/maps/core.py), so it always fails."
+    ),
+)
+def test_a_player_is_not_offered_the_tag_editors(
+    players_page: MediaDetailPage, kind: str
+) -> None:
+    section = players_page.item_tags()
+    name = t(ITEM_TAGS_KEY[kind])
+    assert not section.find_elements(*L.aria("a11y.mediaDetail.editNamed", name=name))
 
 
 def test_the_page_names_its_section(detail: tuple[MediaDetailPage, dict], kind: str) -> None:
@@ -193,118 +275,274 @@ def test_the_page_names_its_section(detail: tuple[MediaDetailPage, dict], kind: 
 
 
 # --------------------------------------------------------------------------
-# Kind-specific panes
+# Maps, one format at a time
 # --------------------------------------------------------------------------
 
 
-def _map_by_suffix(api: ApiClient, suffix: str) -> dict:
-    maps = api.get("/maps", params={"limit": 500})["maps"]
-    found = next((m for m in maps if m["filename"].lower().endswith(suffix)), None)
-    if found is None:
-        pytest.skip(f"no {suffix} map in the library")
-    return found
+@pytest.fixture
+def maps(as_admin: LoginPage, driver: WebDriver, settings: Settings) -> MapDetailPage:
+    return MapDetailPage(driver, settings)
 
 
-def _open(driver: WebDriver, settings: Settings, kind: str, item: dict) -> MediaDetailPage:
-    page = MediaDetailPage(driver, settings, kind).open_item(item["id"])
+def _open(page: MediaDetailPage, item: dict) -> None:
+    page.open_item(item["id"])
     page.wait_loaded(display_name(item))
-    return page
 
 
-def _decoded(driver: WebDriver, element, timeout: int) -> None:
+def _drawn(page: MediaDetailPage, element: WebElement) -> None:
+    """Wait until a picture or clip has really arrived, rather than only its element."""
     waits.wait_for(
-        driver,
+        page.driver,
         lambda d: d.execute_script(
             "const e = arguments[0]; return e.tagName === 'VIDEO'"
-            " ? e.readyState >= 1 : e.complete && e.naturalWidth > 0;",
+            " ? e.readyState >= 1 && e.videoWidth > 0 : e.complete && e.naturalWidth > 0;",
             element,
         ),
-        timeout=timeout,
+        timeout=page.settings.slow_timeout,
         message=f"{element.tag_name} never loaded",
     )
 
 
-def test_a_map_image_renders(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
+@pytest.mark.parametrize("filename", ["Bell Tower.jpg", "Stone Circle.webp", "Firefly Marsh.gif"])
+def test_a_map_image_shows(maps: MapDetailPage, api: ApiClient, filename: str) -> None:
+    item = media_named(api, "maps", filename)
+    _open(maps, item)
+    image = waits.visible(maps.driver, ("css selector", f'main img[src*="/maps/{item["id"]}"]'))
+    _drawn(maps, image)
+
+
+def test_an_animated_map_plays_as_video(maps: MapDetailPage, api: ApiClient) -> None:
+    item = media_named(api, "maps", "Drifting Fog.webm")
+    _open(maps, item)
+    video = waits.visible(maps.driver, ("css selector", "main video"))
+    _drawn(maps, video)
+    assert not maps.has(maps.EDIT_GRID), "a clip has no grid to correct"
+
+
+def test_a_universal_vtt_map_shows_its_image_and_what_it_holds(
+    maps: MapDetailPage, api: ApiClient
 ) -> None:
-    item = _map_by_suffix(api, ".jpg")
-    _open(driver, settings, "maps", item)
-    image = waits.visible(driver, ("css selector", f'main img[src*="/maps/{item["id"]}"]'))
-    _decoded(driver, image, settings.slow_timeout)
+    _open(maps, media_named(api, "maps", "Harbour Gate.uvtt"))
+    _drawn(maps, waits.visible(maps.driver, ("css selector", "main img")))
+    maps.wait_for_grid("16", "12")
+    assert [maps.detail(k) for k in ("vttWalls", "vttPortals", "vttLights")] == ["2", "1", "1"]
 
 
-def test_an_animated_map_plays_as_video(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
+def test_a_pdf_map_turns_its_pages(maps: MapDetailPage, api: ApiClient) -> None:
+    _open(maps, media_named(api, "maps", "Hex Atlas.pdf"))
+    maps.wait_for_page(1)
+    maps.click(L.aria("reader.nextPage", tag="button"))
+    maps.wait_for_page(2)
+    maps.click(L.aria("reader.previousPage", tag="button"))
+    maps.wait_for_page(1)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "App bug: MapDetailView.tsx always runs useImageGestures, whose arrow keys go to the "
+        "next map (hooks/useArrowKeyNavigation.ts), and MapPdfViewer.tsx listens for the same "
+        "keys to turn the page. Both act, so Right leaves a PDF map instead of turning it."
+    ),
+)
+def test_the_arrow_keys_turn_the_pages_of_a_pdf_map(maps: MapDetailPage, api: ApiClient) -> None:
+    item = media_named(api, "maps", "Hex Atlas.pdf")
+    _open(maps, item)
+    maps.wait_for_page(1)
+    # The key does nothing at all until the maps beside this one are known.
+    maps.wait_for_position(3, len(api.get("/maps", params={"folder": "Wild Places"})["maps"]))
+    maps.press("ArrowRight")
+    waits.wait_for(
+        maps.driver, lambda d: maps.item_id() != item["id"] or maps.page_number() == 2
+    )
+    assert maps.item_id() == item["id"], "the key went on to the next map"
+
+
+def test_a_pdf_map_opens_as_a_spread_and_remembers(maps: MapDetailPage, api: ApiClient) -> None:
+    item = media_named(api, "maps", "Hex Atlas.pdf")
+    _open(maps, item)
+    maps.wait_for_page(1)
+    spread = L.title("reader.spread", tag="button")
+    maps.click(spread)
+    waits.wait_for(maps.driver, lambda d: maps.find(spread).get_attribute("aria-pressed") == "true")
+    maps.driver.refresh()
+    maps.wait_loaded(display_name(item))
+    assert maps.find(spread).get_attribute("aria-pressed") == "true"
+
+
+def test_an_archive_can_only_be_downloaded(maps: MapDetailPage, api: ApiClient) -> None:
+    item = media_named(api, "maps", "Layered Sources.zip")
+    _open(maps, item)
+    assert maps.has_text(t("common.archiveNotViewable"))
+    got = maps.fetched(maps.download_link())
+    assert (got["status"], got["size"]) == (200, item["file_size"])
+
+
+def test_a_map_downloads_as_universal_vtt(maps: MapDetailPage, api: ApiClient) -> None:
+    item = media_named(api, "maps", "Flooded Crypt (16x12).jpg")
+    _open(maps, item)
+    assert maps.download_link(), "the download menu never offered the file itself"
+    link = maps.driver.find_element("css selector", '[role="menu"] a[href*="/export.uvtt"]')
+    text = maps.driver.execute_async_script(
+        "fetch(arguments[0]).then(r => r.text()).then(arguments[1]);", link.get_attribute("href")
+    )
+    made = json.loads(text)
+    assert made["resolution"]["map_size"] == {"x": 16, "y": 12}
+    assert made["resolution"]["pixels_per_grid"] == 50
+    assert made["image"], "the picture was left out"
+
+
+# --------------------------------------------------------------------------
+# A map's grid
+# --------------------------------------------------------------------------
+
+
+def test_a_grid_is_read_from_the_file_name(maps: MapDetailPage, api: ApiClient) -> None:
+    _open(maps, media_named(api, "maps", "Flooded Crypt (16x12).jpg"))
+    maps.wait_for_grid("16", "12")
+    assert maps.has_text(t("maps.detail.gridSourceFilename"))
+
+
+@pytest.fixture
+def ungridded(api: ApiClient, destructive: None) -> Iterator[dict]:
+    item = media_named(api, "maps", "Kelp Garden.jpg")
+    yield item
+    api.patch(f"/maps/{item['id']}", json={"grid_width": 0, "grid_height": 0, "grid_px": 0})
+
+
+def test_correcting_a_grid_and_resetting_it(maps: MapDetailPage, ungridded: dict) -> None:
+    _open(maps, ungridded)
+    guessed = maps.grid()
+    maps.set_grid("16", "12", "50")
+    maps.wait_for_grid("16", "12")
+    maps.driver.refresh()
+    maps.wait_loaded(ungridded["filename"])
+    maps.wait_for_grid("16", "12")
+    assert maps.has_text(t("maps.detail.gridSourceManual"))
+
+    maps.reset_grid()
+    waits.wait_for(maps.driver, lambda d: maps.grid() == guessed)
+
+
+def test_a_grid_with_cells_that_are_not_square_is_questioned(
+    maps: MapDetailPage, ungridded: dict
 ) -> None:
-    item = _map_by_suffix(api, ".webm")
-    _open(driver, settings, "maps", item)
-    video = waits.visible(driver, L.aria_text(item["filename"], tag="video"))
-    _decoded(driver, video, settings.slow_timeout)
+    _open(maps, ungridded)
+    maps.set_grid("16", "3", "50")
+    waits.visible(maps.driver, L.button("maps.detail.gridSaveAnyway")).click()
+    maps.wait_for_grid("16", "3")
 
 
-def test_a_universal_vtt_map_shows_its_embedded_image(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
-) -> None:
-    item = _map_by_suffix(api, ".uvtt")
-    _open(driver, settings, "maps", item)
-    image = waits.visible(driver, ("css selector", "main img"))
-    _decoded(driver, image, settings.slow_timeout)
-    assert not driver.find_elements(*L.text("maps.detail.vttFailed"))
+# --------------------------------------------------------------------------
+# Versions of one map, and OTFBM
+# --------------------------------------------------------------------------
+
+
+def test_switching_between_versions(maps: MapDetailPage, api: ApiClient, destructive: None) -> None:
+    files = {"Reef.png": media.map_image, "Reef night.png": media.map_image}
+    with temporary_media(api, "maps", "versions", files) as (_, made):
+        main, night = made["Reef.png"], made["Reef night.png"]
+        api.post(
+            "/duplicates/link",
+            json={
+                "resource_type": "map",
+                "parent_id": main["id"],
+                "children": [{"id": night["id"], "kind": "gridless", "label": "Night"}],
+            },
+        )
+        _open(maps, main)
+        assert len(maps.versions()) == 2
+        maps.switch_to_version("Reef night.png")
+        maps.wait_loaded("Reef night.png")
+        assert maps.item_id() == night["id"]
+        maps.switch_to_version("Reef.png")
+        maps.wait_loaded("Reef.png")
+        assert maps.item_id() == main["id"]
+
+
+def test_setting_a_map_up_for_otfbm(maps: MapDetailPage, api: ApiClient, destructive: None) -> None:
+    item = media_named(api, "maps", "Flooded Crypt (16x12).jpg")
+    _open(maps, item)
+    maps.more_menu_item("maps.otfbm.menuLabel").click()
+    maps.wait_for_dialog_titled("maps.otfbm.title")
+    waits.wait_for(maps.driver, lambda d: maps.find(maps.OTFBM_CELL).get_attribute("value"))
+    try:
+        maps.click(L.button("maps.otfbm.createLink"))
+        command = maps.find(maps.OTFBM_COMMAND).get_attribute("value")
+        assert command.startswith("!map ") and "16x12" in command
+        link = api.get("/share-links", params={"resource_id": item["id"]})[0]
+        assert link["file_url"] in command
+        # The address in it is for a site with no account here.
+        got = maps.driver.execute_async_script(
+            "fetch(arguments[0], {credentials: 'omit'})"
+            ".then(r => arguments[1]([r.status, r.headers.get('content-type')]));",
+            link["file_url"],
+        )
+        assert got[0] == 200 and got[1].startswith("image/")
+    finally:
+        for link in api.get("/share-links", params={"resource_id": item["id"]}):
+            api.delete(f"/share-links/{link['id']}")
+
+
+# --------------------------------------------------------------------------
+# Tokens and tracks
+# --------------------------------------------------------------------------
 
 
 def test_a_token_opens_in_the_token_editor(
     as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
 ) -> None:
-    token = api.get("/tokens", params={"limit": 1})["tokens"][0]
-    page = _open(driver, settings, "tokens", token)
-    page.click(L.aria("tokenEditor.title", tag="button"))
+    token = media_named(api, "tokens", "Net Mender.png")
+    page = MediaDetailPage(driver, settings, "tokens")
+    _open(page, token)
+    page.click(L.aria("tokenEditor.title", tag="a"))
     waits.url_contains(driver, f"/tokens/{token['id']}/editor")
 
 
-def _audio_state(driver: WebDriver) -> dict:
-    return driver.execute_script(
-        "const a = document.querySelector('audio'); return a ? {src: a.currentSrc,"
-        " ready: a.readyState, network: a.networkState, paused: a.paused,"
-        " error: a.error && a.error.code} : null;"
-    )
-
-
-def test_the_audio_player_plays_and_pauses(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
+def test_marking_a_token_as_adult_content(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient, destructive: None
 ) -> None:
-    tracks = api.get("/audio", params={"limit": 500})["audio"]
-    track = next((a for a in tracks if a["filename"].lower().endswith(".mp3")), tracks[0])
-    page = _open(driver, settings, "audio", track)
-    page.click(L.aria("audio.play", tag="button"))
+    token = media_named(api, "tokens", "Eel Knight.webp")
+    page = MediaDetailPage(driver, settings, "tokens")
+    box = ("id", "token-is-explicit")
     try:
-        waits.visible(driver, L.aria("audio.pause", tag="button"), settings.slow_timeout)
-    except waits.TimeoutException:
-        pytest.fail(f"playback never started; <audio> state: {_audio_state(driver)}")
-    page.click(L.aria("audio.pause", tag="button"))
-    waits.visible(driver, L.aria("audio.play", tag="button"))
+        _open(page, token)
+        assert not page.find(box).is_selected()
+        page.click(box)
+        waits.wait_for(driver, lambda d: api.get(f"/tokens/{token['id']}")["is_explicit"])
+        driver.refresh()
+        page.wait_loaded(token["filename"])
+        assert page.find(box).is_selected()
+    finally:
+        api.patch(f"/tokens/{token['id']}", json={"is_explicit": False})
 
 
-def test_adding_a_track_to_the_soundboard(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
+def test_giving_a_track_a_cover_and_taking_it_away(
+    as_admin: LoginPage,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    tmp_path: pathlib.Path,
+    destructive: None,
 ) -> None:
-    track = api.get("/audio", params={"limit": 1})["audio"][0]
-    page = _open(driver, settings, "audio", track)
-    page.click(L.aria("soundboard.add", tag="button"))
-    waits.visible(driver, L.aria("soundboard.added", tag="button"))
+    # Not in a folder with a cover.jpg, which would stand in for one.
+    track = media_named(api, "audio", "Splash.wav")
+    page = MediaDetailPage(driver, settings, "audio")
+    picture = tmp_path / "wave.png"
+    media.token(picture)
+    try:
+        _open(page, track)
+        page.click(L.button("audio.detail.setCover"))
+        picker = ImagePicker(driver, settings)
+        picker.upload(picture)
+        picker.save()
+        artwork = f'main img[src*="/audio/{track["id"]}/artwork"]'
+        _drawn(page, waits.visible(driver, ("css selector", artwork)))
 
-
-def test_a_model_opens_in_the_3d_viewer(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient
-) -> None:
-    small = min(
-        api.get("/models", params={"limit": 500})["models"], key=lambda m: m.get("file_size") or 0
-    )
-    _open(driver, settings, "models", small)
-    unavailable = L.text("models.viewerUnavailable")
-    waits.wait_for(
-        driver,
-        lambda d: d.find_elements("css selector", '[data-testid="model-canvas"]')
-        or d.find_elements(*unavailable),
-        timeout=settings.slow_timeout,
-        message="the model viewer never mounted",
-    )
+        page.click(L.button("audio.detail.changeCover"))
+        picker.root.find_element(*L.button("imagePicker.remove")).click()
+        waits.visible(driver, L.button("audio.detail.setCover"))
+        assert not driver.find_elements("css selector", artwork)
+    finally:
+        if api.get(f"/audio/{track['id']}")["has_cover"]:
+            api.delete(f"/audio/{track['id']}/cover")
