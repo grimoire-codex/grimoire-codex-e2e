@@ -69,7 +69,8 @@ def pdf(
             page.add_widget(widget)
     doc.set_toc(toc)
     doc.set_metadata({"title": title, "author": author, "subject": subject})
-    doc.save(str(path), deflate=True)
+    # Without a random file id, so building the library twice gives the same bytes.
+    doc.save(str(path), deflate=True, no_new_id=True)
     doc.close()
 
 

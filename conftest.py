@@ -235,7 +235,7 @@ def destructive(settings: Settings) -> None:
     may be changed.
     """
     if not settings.allow_destructive:
-        pytest.skip("this server's data may not be changed (GRIMOIRE_ALLOW_DESTRUCTIVE=1 allows it)")
+        pytest.skip("this server's data may not be changed (see GRIMOIRE_ALLOW_DESTRUCTIVE)")
 
 
 def _temp_account(api: ApiClient, role: str) -> Iterator[dict]:

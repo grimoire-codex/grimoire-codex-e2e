@@ -144,7 +144,7 @@ def upload_all(
         client().upload_file(parent, f, on_conflict="skip")
         return f
 
-    sent = 0
+    sent = uploaded = 0
     failures: list[str] = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = {pool.submit(send, f): f for f in todo}
@@ -154,6 +154,7 @@ def upload_all(
             try:
                 fut.result()
                 sent += f.stat().st_size
+                uploaded += 1
                 print(f"[{sent / 1e9:.2f}/{total / 1e9:.2f} GB] {rel}")
             except ApiError as exc:
                 if exc.status == 409:
@@ -161,13 +162,18 @@ def upload_all(
                     # knowing the server's copy is not the fixture's.
                     print(f"warning: {rel} exists on the server with a different size; left alone")
                     skipped += 1
+                elif exc.status == 400 and "is not a file type" in str(exc):
+                    # Sidecars (tags.json, .opf, folder covers) are read by the
+                    # scanner but only ever put there by hand.
+                    print(f"note: {rel} cannot be uploaded; copy it there yourself if you want it")
+                    skipped += 1
                 else:
                     failures.append(f"{rel}: {exc}")
                     print(f"error: {rel}: {exc}", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - keep going; summarise at the end
                 failures.append(f"{rel}: {exc}")
                 print(f"error: {rel}: {exc}", file=sys.stderr)
-    return len(todo) - len(failures), skipped, failures
+    return uploaded, skipped, failures
 
 
 def main(argv: Optional[list[str]] = None) -> None:
