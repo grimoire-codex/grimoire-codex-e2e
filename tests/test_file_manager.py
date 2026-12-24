@@ -438,6 +438,8 @@ def test_editing_an_items_details_from_the_tree(
         editor = MediaBulkEditDialog(manager.driver)
         editor.wait_showing("One.png")
         editor.set_field("tags", tag)
+        # Saving an unchanged form says "saved" too, so be sure the typing landed.
+        waits.wait_for(manager.driver, lambda d: editor.field_value("tags") == tag)
         editor.save()
         assert api.get(f"/maps/{filed['One.png']['id']}")["tags"] == [tag]
     finally:
