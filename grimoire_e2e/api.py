@@ -13,6 +13,7 @@ import uuid
 from typing import Any, Callable, Iterator, Optional
 
 import requests
+from urllib3.exceptions import ProtocolError
 
 from .config import Settings
 
@@ -29,6 +30,14 @@ class ApiError(RuntimeError):
 #: Endpoints a 401 from means "wrong credentials", not "token expired" — and
 #: retrying them would recurse through `login`.
 _NO_REAUTH = frozenset({"/auth/login", "/auth/setup"})
+
+
+def _was_dropped(error: requests.ConnectionError) -> bool:
+    """Whether the server closed the connection before answering.
+
+    Not a refusal, which is what a server that has gone away gives.
+    """
+    return bool(error.args) and isinstance(error.args[0], ProtocolError)
 
 
 class ReadOnlyServer(RuntimeError):
@@ -78,7 +87,15 @@ class ApiClient:
                 headers["Authorization"] = f"Bearer {self.token}"
             return self._session.request(method, url, headers=headers, timeout=timeout, **kwargs)
 
-        resp = send()
+        try:
+            resp = send()
+        except requests.ConnectionError as error:
+            # A server closes a connection left idle, and a request sent down it
+            # at that moment is lost. Asked again once, on a new connection, and
+            # only for a read: a write may have been carried out already.
+            if method != "GET" or not _was_dropped(error):
+                raise
+            resp = send()
         if resp.status_code == 429 and path in _NO_REAUTH:
             resp = self._wait_out_rate_limit(resp, send)
         if resp.status_code == 401 and self._credentials and path not in _NO_REAUTH:
