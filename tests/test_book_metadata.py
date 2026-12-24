@@ -149,6 +149,32 @@ def test_an_edit_the_server_refuses_says_so(editor: BookEditor) -> None:
     waits.visible(editor.driver, L.text("bookEditor.failed"))
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=TimeoutException,
+    reason=(
+        "App bug: a year cannot be taken off again. The form sends null for an empty one, and "
+        "update_book (routers/books/core.py) drops it with model_dump(exclude_none=True), so "
+        "the save succeeds and the old year stays."
+    ),
+)
+def test_a_year_can_be_taken_off_again(editor: BookEditor, shelf: Shelf) -> None:
+    book = shelf.book(TITLE)
+    shelf.api.patch(f"/books/{book['id']}", json={"year": 2022})
+    editor.driver.refresh()
+    editor.wait_loaded(shelf.system["name"])
+    editor.edit_book(TITLE)
+    waits.wait_for(editor.driver, lambda d: editor.value("year") == "2022")
+    editor.fill(year="")
+    assert editor.value("year") == ""
+    editor.save()
+    waits.wait_for(
+        editor.driver,
+        lambda d: get_book(shelf.api, book["id"])["year"] is None,
+        message="the year is still there",
+    )
+
+
 # --------------------------------------------------------------------------
 # The category
 # --------------------------------------------------------------------------

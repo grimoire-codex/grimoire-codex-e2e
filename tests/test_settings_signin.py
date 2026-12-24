@@ -34,8 +34,8 @@ def signin(
         if (k.startswith("oidc_") and f"{k}_env_locked" in before)
         or k in ("guest_access_enabled", "custom_login_message_enabled", "custom_login_message")
     }
-    keep.pop("oidc_client_secret", None)
-    api.patch("/settings", json={**keep, "oidc_client_secret": ""})
+    # An empty secret means "no change"; this is what the form sends to forget it.
+    api.patch("/settings", json={**keep, "oidc_client_secret": "__CLEAR__"})
 
 
 # --------------------------------------------------------------------------

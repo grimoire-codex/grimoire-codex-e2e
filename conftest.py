@@ -12,7 +12,7 @@ import pytest
 import requests
 from selenium.webdriver.remote.webdriver import WebDriver
 
-from grimoire_e2e import ApiClient, admin_client, create_driver
+from grimoire_e2e import ApiClient, admin_client, create_driver, leaks
 from grimoire_e2e.config import Settings, ignored_in_env_file
 from grimoire_e2e.mocks import MockServices
 from grimoire_e2e.pages import LoginPage, SetupPage
@@ -231,6 +231,26 @@ def require_server(settings: Settings) -> None:
         resp.raise_for_status()
     except Exception as exc:  # noqa: BLE001 - reported verbatim to the user
         pytest.exit(f"No Grimoire server at {settings.base_url} ({exc}).", returncode=3)
+
+
+@pytest.fixture(autouse=True)
+def leaves_no_trace(
+    _worker_server: Optional[GrimoireServer], api: ApiClient
+) -> Iterator[None]:
+    """Fail a test that does not leave the suite's own server as it found it.
+
+    Being automatic it is set up before a test's other fixtures, and so looks
+    again after they have all cleaned up.
+    """
+    if _worker_server is None:
+        yield
+        return
+    before = leaks.snapshot(_worker_server, api)
+    yield
+    left = leaks.left_behind(_worker_server, api, before)
+    if left:
+        shown = "\n  ".join(left[:20])
+        pytest.fail(f"left {len(left)} change(s) behind:\n  {shown}", pytrace=False)
 
 
 # --------------------------------------------------------------------------

@@ -144,6 +144,7 @@ also keeps each server's database, library and `server.log`.
 │   │   └── addons/        a community add-on repository, laid out like the real one
 │   ├── api.py             HTTP client, for setup and teardown only
 │   ├── session.py         signing a browser in without the login form
+│   ├── leaks.py           what a test left behind
 │   ├── waits.py           explicit waits
 │   ├── i18n.py            UI strings by i18n key
 │   ├── locators.py        selectors built from i18n keys
@@ -174,8 +175,11 @@ exact state you are about to assert on.
 
 **Leave the server as you found it.** The server outlives the test, and the next
 one may run in any order. Create things with a unique `e2e…` name and remove them in
-a fixture's `finally`; put changed settings back. Depend on the `destructive`
-fixture in anything that writes.
+a fixture's `finally`; put changed settings back. This is checked: the database
+and library are compared before and after every test, and one that leaves
+something behind fails (`leaks.py`). Note that the API ignores `null`, so a field
+is usually emptied with `""`. Depend on the `destructive` fixture in anything that
+writes.
 
 **Missing content is a gap in the mock library.** Add the file in
 `mockdata/library.py` rather than uploading it from a test.

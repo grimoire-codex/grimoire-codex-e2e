@@ -241,7 +241,7 @@ def restricted_system(api: ApiClient, destructive: None) -> Iterator[dict]:
     system = next(s for s in api.list_systems() if s["name"] == "Moth & Marrow")
     api.update_system(system["id"], access_level="admin")
     yield system
-    api.update_system(system["id"], access_level=None)
+    api.update_system(system["id"], access_level="")
 
 
 def test_letting_one_gm_past_a_restriction(

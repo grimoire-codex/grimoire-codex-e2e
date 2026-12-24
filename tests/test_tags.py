@@ -147,6 +147,24 @@ def test_a_tagged_folder_counts_what_is_in_it(
     assert page.has_text(t("tags.count", count=len(in_folder)))
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Library cleanup forgets how a folder's tag was written: prune_orphan_tags"
+    " (services/tag_service/_admin.py) looks for item links only, so it deletes the name"
+    " of a tag that is just on folders, and 'Harbour' is shown as 'harbour'.",
+)
+def test_a_folders_tag_keeps_its_capitals_after_a_cleanup(
+    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient, destructive: None
+) -> None:
+    assert "Harbour" in _open(driver, settings).list_item("harbour").text
+    api.post("/maintenance/cleanup-missing")
+    try:
+        assert "Harbour" in _open(driver, settings).list_item("harbour").text
+    finally:
+        api.rescan()
+        api.wait_for_scan()
+
+
 def test_a_deep_link_opens_the_tag(
     tagged: dict, as_admin: LoginPage, driver: WebDriver, settings: Settings
 ) -> None:

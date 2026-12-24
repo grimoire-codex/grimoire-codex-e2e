@@ -19,6 +19,7 @@ import pathlib
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -242,6 +243,17 @@ class GrimoireServer:
         if not self.log.is_file():
             return "(no log)"
         return "\n".join(self.log.read_text(errors="replace").splitlines()[-lines:])
+
+    def put_back(self, table: str, row_id: str, **columns: object) -> None:
+        """Write columns straight to the database, to undo what the API cannot.
+
+        Only for cleaning up: the app offers no way to empty some fields again.
+        """
+        database = next((self.workdir / "data").glob("*.db"))
+        changes = ", ".join(f'"{name}" = ?' for name in columns)
+        values = [*columns.values(), row_id]
+        with contextlib.closing(sqlite3.connect(database, timeout=30)) as db, db:
+            db.execute(f'UPDATE "{table}" SET {changes} WHERE id = ?', values)
 
     def settings(self) -> Settings:
         """Suite settings aimed at this server."""

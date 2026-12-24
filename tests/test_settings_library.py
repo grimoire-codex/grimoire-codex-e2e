@@ -57,6 +57,9 @@ def new_file(managed_server, api: ApiClient) -> Iterator[pathlib.Path]:
     path.unlink(missing_ok=True)
     api.wait_for_scan()
     api.post("/maintenance/cleanup-missing")
+    # Which also forgets how tags that are only on folders are written, until a scan.
+    api.rescan()
+    api.wait_for_scan()
 
 
 @pytest.fixture

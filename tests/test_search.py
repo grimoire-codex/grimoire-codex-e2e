@@ -305,7 +305,7 @@ def gm_only_system(api: ApiClient, destructive: None) -> Iterator[dict]:
     system = next(s for s in api.list_systems() if s["name"] == "Tidewrack")
     api.update_system(system["id"], access_level="gm")
     yield system
-    api.update_system(system["id"], access_level=None)
+    api.update_system(system["id"], access_level="")
 
 
 def test_books_of_a_restricted_system_are_not_found_by_a_player(

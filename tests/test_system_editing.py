@@ -74,7 +74,7 @@ def test_every_kind_of_detail_can_be_filled_in(
     editor.set_field("system-url-label-0", "Shop")
     editor.set_field("system-url-url-0", "https://shop.e2e.test/divers")
     editor.add_chip(SystemEditor.GENRE_INPUT, "Cosmic Horror")
-    editor.add_chip(SystemEditor.TAG_INPUT, "salvage")
+    editor.add_chip(SystemEditor.TAG_INPUT, "bell lore")
     editor.save()
 
     # The header shows it at once, and again from the server after a reload.
@@ -102,7 +102,7 @@ def test_every_kind_of_detail_can_be_filled_in(
     assert [(u["label"], u["url"]) for u in saved["urls"]] == [
         ("Shop", "https://shop.e2e.test/divers")
     ]
-    assert [tag.lower() for tag in saved["tags"]] == ["salvage"]
+    assert [tag.lower() for tag in saved["tags"]] == ["bell lore"]
 
 
 def test_leaving_the_form_without_saving_changes_nothing(
@@ -138,7 +138,11 @@ def test_a_new_name_is_kept_by_a_rescan(
 
 
 def test_the_name_of_an_edition_says_where_it_comes_from(
-    as_admin: LoginPage, driver: WebDriver, settings: Settings, api: ApiClient, destructive: None
+    as_admin: LoginPage,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    managed_server: GrimoireServer,
 ) -> None:
     """A collection's systems are named after their folders until somebody renames them."""
     child = next(
@@ -156,7 +160,14 @@ def test_the_name_of_an_edition_says_where_it_comes_from(
         waits.visible(driver, SystemEditor.TITLE)
         assert editor.has_text(t("systemEditor.nameCustomHint"))
     finally:
-        api.update_system(child["id"], name=child["name"])
+        managed_server.put_back(
+            "game_systems",
+            child["id"],
+            name=child["name"],
+            name_is_custom=0,
+            # Saving the form also pins the cover it was showing.
+            cover_book_id=None,
+        )
 
 
 # --------------------------------------------------------------------------
@@ -174,11 +185,11 @@ SELECTED = (
 
 
 @pytest.fixture
-def tidewrack(api: ApiClient, destructive: None) -> Iterator[dict]:
+def tidewrack(api: ApiClient, managed_server: GrimoireServer) -> Iterator[dict]:
     """Tidewrack, whose books have covers. Loses any cover chosen for it."""
     system = next(s for s in api.list_systems() if s["name"] == "Tidewrack")
     yield system
-    api.update_system(system["id"], cover_book_id=None)
+    managed_server.put_back("game_systems", system["id"], cover_book_id=None)
 
 
 @pytest.mark.xfail(
@@ -235,6 +246,64 @@ def test_one_of_its_books_can_be_the_cover(
         driver,
         lambda d: book["id"] in cover_src(),
         message="the library card never showed the chosen cover",
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TimeoutException,
+    reason="A chosen cover cannot be cleared again: the form sends cover_book_id null, and"
+    " update_system and bulk_update_systems (routers/systems/core.py) drop every null with"
+    " model_dump(exclude_none=True), so the save succeeds and changes nothing.",
+)
+def test_a_chosen_cover_can_be_cleared(
+    as_admin: LoginPage,
+    driver: WebDriver,
+    settings: Settings,
+    api: ApiClient,
+    tidewrack: dict,
+) -> None:
+    books = api.list_books(system_id=tidewrack["id"], limit=500)
+    chosen = next(b["id"] for b in books if b["title"] == BESTIARY)
+    api.update_system(tidewrack["id"], cover_book_id=chosen)
+    library = LibraryPage(driver, settings)
+    library.open()
+    library.wait_loaded()
+    bar = library.bar.enter_select_mode()
+    library.toggle_card("Tidewrack")
+    bar.wait_for_count(1)
+    bar.open_bulk_edit()
+    dialog = SystemBulkEditDialog(driver)
+    dialog.wait_showing("Tidewrack")
+    # Pressing the chosen cover again is how it is let go.
+    waits.visible(driver, SELECTED)
+    waits.clickable(driver, SystemEditor.book_cover(BESTIARY)).click()
+    waits.gone(driver, SELECTED)
+    dialog.save()
+    waits.wait_for(
+        driver,
+        lambda d: api.get_system(tidewrack["id"])["cover_book_id"] != chosen,
+        message="the cover is still the one that was cleared",
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=TimeoutException,
+    reason="A year cannot be taken off again: the form sends null for an empty year, which"
+    " update_system (routers/systems/core.py) drops with model_dump(exclude_none=True).",
+)
+def test_a_year_can_be_taken_off_again(editor: SystemEditor, api: ApiClient, system: dict) -> None:
+    editor.set_field("system-field-year", "2019")
+    editor.save()
+    assert api.get_system(system["id"])["year"] == 2019
+    editor.open_editor(system)
+    editor.set_field("system-field-year", "")
+    editor.save()
+    waits.wait_for(
+        editor.driver,
+        lambda d: api.get_system(system["id"])["year"] is None,
+        message="the year is still there",
     )
 
 

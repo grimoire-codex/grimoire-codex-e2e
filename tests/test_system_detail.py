@@ -519,7 +519,7 @@ PAIR = ("Nine Fathoms", "The Drowned Belfry")
 
 @pytest.fixture
 def restored_books(
-    api: ApiClient, shelf_system: dict, destructive: None
+    api: ApiClient, shelf_system: dict, managed_server: GrimoireServer
 ) -> Iterator[list[dict]]:
     """Two adventures whose year, publisher and tags are put back afterwards."""
     books = [api.get(f"/books/{_book(shelf_system, title)['id']}") for title in PAIR]
@@ -530,11 +530,11 @@ def restored_books(
             api.patch(
                 f"/books/{book['id']}",
                 json={
-                    "year": book.get("year"),
                     "publisher": book.get("publisher") or "",
                     "tags": book.get("tags") or [],
                 },
             )
+            managed_server.put_back("books", book["id"], year=book.get("year"))
 
 
 def _select_pair(shelf: SystemDetailPage):
