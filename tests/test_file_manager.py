@@ -565,11 +565,19 @@ def test_a_read_only_library_can_be_looked_at_but_not_changed(launch, driver: We
             assert not page.has(by_test_id(button))
         menu = page.open_menu("Bell Tower.jpg")
         assert page.menu_offers(menu, "preview-entry")
+        for action in ("move-entry", "rename-entry"):
+            assert not page.menu_offers(menu, action)
+        page.close_menu()
+        page.entry("Bell Tower.jpg").click()
+        assert page.entry("Bell Tower.jpg").get_attribute("draggable") == "false"
+        page.press(Keys.F2)
+        waits.wait_for(driver, lambda d: page.has_text(t("files.readOnlyHint")))
+        assert not page.has(page.DIALOG)
 
         # It can still be taken out of Grimoire, though never off the disk.
-        page.close_menu()
         page.context("Bell Tower.jpg", "delete-entry")
         page.dialog("files.removeTitle")
+        assert not page.has(by_test_id("delete-files-toggle"))
         page.confirm_delete()
         page.wait_for_chip("Bell Tower.jpg", "files.indexed", shown=False)
         assert (server.library / "maps/Harbour District/Bell Tower.jpg").is_file()

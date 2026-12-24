@@ -25,6 +25,7 @@ from grimoire_e2e.library_setup import expected_grid, unique
 from grimoire_e2e.pages import ArmoryPage, LibraryPage, LoginPage, SystemDetailPage
 from grimoire_e2e.server import GrimoireServer
 from grimoire_e2e.session import authenticate, clear_session
+from grimoire_e2e.wargame_setup import army_book
 
 pytestmark = [pytest.mark.library, pytest.mark.armory]
 
@@ -199,6 +200,10 @@ def test_army_books_are_grouped_by_faction(
         waits.gone(driver, page.folder_locator("Verdigris Guard"))
     page.folder("Copper Legion").click()
     assert waits.safe_text(page.folder("Verdigris Guard")).endswith("(1)")
+
+
+def test_a_dash_in_a_filename_leaves_no_gap_in_the_title(api: ApiClient) -> None:
+    assert army_book(api)["title"] == "Codex Copper Legion"
 
 
 def test_searching_inside_a_wargame(
