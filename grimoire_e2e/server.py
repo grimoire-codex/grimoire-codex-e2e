@@ -105,6 +105,34 @@ def check_frontend(repo: pathlib.Path, build: bool = False) -> Optional[str]:
     )
 
 
+#: Where the copy of the app a run is testing lives, once there is one.
+_SNAPSHOT = "GRIMOIRE_E2E_APP"
+
+
+def snapshot_app(repo: pathlib.Path, target: pathlib.Path) -> None:
+    """Copy the runnable part of the checkout, and run servers from the copy.
+
+    A run takes a while, and people keep working: without this, a rebuild or a
+    half-finished edit in the checkout fails whichever tests are on just then.
+    """
+    # Compiled files are kept, or every server start would compile the backend.
+    shutil.copytree(
+        repo / "backend", target / "backend", ignore=shutil.ignore_patterns("tests", ".*")
+    )
+    shutil.copytree(repo / "frontend" / "dist", target / "frontend" / "dist")
+    for item in repo.iterdir():
+        # VERSION, CHANGELOG.md, alembic.ini. Never dotfiles: a .env is private.
+        if item.is_file() and not item.name.startswith("."):
+            shutil.copy2(item, target / item.name)
+    os.environ[_SNAPSHOT] = str(target)
+
+
+def _app_dir() -> pathlib.Path:
+    """The code to run: this run's snapshot, or the checkout itself."""
+    snapshot = os.environ.get(_SNAPSHOT)
+    return pathlib.Path(snapshot) if snapshot else app_repo()
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -141,7 +169,7 @@ class GrimoireServer:
             if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "TEMP", "TMP")
         }
         env.update(
-            PYTHONPATH=str(app_repo()),
+            PYTHONPATH=str(_app_dir()),
             PYTHONDONTWRITEBYTECODE="1",
             DATA_PATH="./data",
             LIBRARY_PATH="./library",
@@ -171,12 +199,12 @@ class GrimoireServer:
     def start(self) -> "GrimoireServer":
         (self.workdir / "data").mkdir(parents=True, exist_ok=True)
         self.library.mkdir(parents=True, exist_ok=True)
-        repo = app_repo()
+        app = _app_dir()
         with self.log.open("ab") as log:
             self._process = subprocess.Popen(
                 [
-                    app_python(repo), "-m", "uvicorn", "backend.main:app",
-                    "--app-dir", str(repo), "--host", "127.0.0.1", "--port", str(self.port),
+                    app_python(app_repo()), "-m", "uvicorn", "backend.main:app",
+                    "--app-dir", str(app), "--host", "127.0.0.1", "--port", str(self.port),
                 ],
                 cwd=self.workdir,
                 env=self._environment(),

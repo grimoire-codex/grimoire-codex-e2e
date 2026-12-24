@@ -39,12 +39,20 @@ SOURCES: dict[str, Any] = {
 }
 
 
+#: Definitions published again since, by file: what is served instead of the file.
+_REVISED: dict[pathlib.Path, bytes] = {}
+
+
+def _read(path: pathlib.Path) -> bytes:
+    return _REVISED.get(path) or path.read_bytes()
+
+
 def _sha(path: pathlib.Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(_read(path)).hexdigest()
 
 
 def _load(path: pathlib.Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
+    text = _read(path).decode("utf-8")
     return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
 
 
@@ -57,6 +65,16 @@ def _entry(path: pathlib.Path, *keys: str) -> dict[str, Any]:
 
 
 class AddonCatalogue:
+    def publish(self, path: str, version: str) -> None:
+        """Release a new version of a definition, until `withdraw`."""
+        file = ROOT / path
+        current = str(_load(file)["version"])
+        _REVISED[file] = _read(file).replace(current.encode(), version.encode(), 1)
+
+    def withdraw(self) -> None:
+        """Go back to serving every definition as it is on disk."""
+        _REVISED.clear()
+
     def handle(self, request: Any, path: str) -> Any:
         builders = {
             "/index.json": self._addons,
@@ -70,7 +88,7 @@ class AddonCatalogue:
             return {"version": 1, "generated": "2026-01-01T00:00:00Z", **builders[path]()}
         file = (ROOT / path.lstrip("/")).resolve()
         if file.is_file() and file.is_relative_to(ROOT):
-            return file.read_bytes()
+            return _read(file)
         return None
 
     def source(self, request: Any) -> Any:

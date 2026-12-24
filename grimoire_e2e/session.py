@@ -63,6 +63,10 @@ def adopt_session(
 
 def clear_session(driver: WebDriver, settings: Settings) -> None:
     """Drop any stored credentials, returning the browser to signed out."""
+    # A browser only deletes the cookies the current page would send, and the
+    # refresh cookie goes to the auth endpoints alone.
+    driver.get(f"{settings.base_url}/api/auth/status")
+    driver.delete_all_cookies()
     driver.get(f"{settings.base_url}/favicon-32x32.png")
     driver.delete_all_cookies()
     driver.execute_script(

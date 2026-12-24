@@ -23,6 +23,7 @@ from grimoire_e2e.server import (
     check_frontend,
     clone_template,
     prepare_template,
+    snapshot_app,
 )
 from grimoire_e2e.session import authenticate, clear_session
 
@@ -94,6 +95,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         if stale:
             warnings.warn(stale, stacklevel=1)
             print(f"WARNING: {stale}")
+        snapshot_app(repo, run_dir / "app")
         prepare_template(run_dir / "template")
     except ServerError as exc:
         pytest.exit(str(exc), returncode=3)

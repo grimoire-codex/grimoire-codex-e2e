@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from selenium.webdriver.common.by import By
 
+from .. import locators as L
 from .. import waits
+from ..session import clear_session
 from .base import BasePage
 
 
@@ -17,6 +19,15 @@ class LoginPage(BasePage):
     # it cannot match an unrelated message elsewhere on the page.
     ERROR = (By.XPATH, '//form//div[contains(@style, "--red")]')
     GUEST_CODE = (By.ID, "guest-code")
+    #: Single sign-on, unless the admin gave the button other words.
+    SSO = L.button("login.oidcDefault")
+    REVEAL = L.aria("login.showPassword", tag="button")
+    HIDE = L.aria("login.hidePassword", tag="button")
+
+    def open_signed_out(self, path: str = "/") -> None:
+        """Forget who was signed in here, and open a page as nobody."""
+        clear_session(self.driver, self.settings)
+        self.driver.get(self.settings.url(path))
 
     def login(self, username: str, password: str) -> None:
         """Fill and submit the password form. Does not wait for the result."""
